@@ -1,18 +1,20 @@
 # Image for the homelab this fork is made for. Only this workflow should be active in the fork,
 # upstream's ci.yml publishes under donkie/spoolman.
 #
-# Release: tag the branch "homelab" as homelab-<Spoolman version>.<n>, e.g. homelab-0.27.1.1
-# -> ghcr.io/astaroths-workshop/spoolman:0.27.1-homelab.1
+# Every merge into the branch "homelab" publishes the next image once all tests have passed:
+# ghcr.io/astaroths-workshop/spoolman:<Spoolman version>-homelab.<n>, <n> counting up from 1.
 name: Homelab image
 
 on:
   pull_request:
     branches: [homelab]
   push:
-    tags: ["homelab-*"]
+    branches: [homelab]
+    paths-ignore: ["**.md"]
 
 permissions: {}
 
+# Merges are published one after another, otherwise two could get the same number.
 concurrency:
   group: homelab-image-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -26,7 +28,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write # only used for tags, see "Log in" and "Push"
+      packages: write # only used after a merge, see "Log in" and "Push"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,18 +38,17 @@ jobs:
         id: tag
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            build=${GITHUB_REF_NAME#"homelab-$version."}
-            case "$build" in
-              '' | *[!0-9]*)
-                echo "The tag $GITHUB_REF_NAME must be homelab-$version.<number>" >&2
-                exit 1
-                ;;
-            esac
-          else
-            build=0
+          build=0
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # The registry knows which numbers are taken; a published one must never be reused.
+            repo=${IMAGE#ghcr.io/}
+            token=$(curl -fsS --retry 3 "https://ghcr.io/token?scope=repository:$repo:pull" | jq -er .token)
+            build=$(curl -fsS --retry 3 -H "Authorization: Bearer $token" \
+              "https://ghcr.io/v2/$repo/tags/list?n=1000" |
+              jq -er --arg prefix "$version-homelab." '[.tags[] | select(startswith($prefix))
+                | ltrimstr($prefix) | select(test("^[0-9]+$")) | tonumber] | (max // 0) + 1')
           fi
-          echo "tag=$version-homelab.$build" >> "$GITHUB_OUTPUT"
+          echo "tag=$version-homelab.$build" | tee -a "$GITHUB_OUTPUT"
 
       # No caches: they could be filled by a pull request and end up in a published image.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -87,6 +88,7 @@ jobs:
         run: |
           docker buildx build --load --tag "$IMAGE:$TAG" \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --build-arg "GIT_COMMIT=$(git rev-parse --short HEAD)" \
             --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 
@@ -133,7 +135,7 @@ jobs:
         run: docker logs browser
 
       - name: Log in
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -141,7 +143,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-        run: docker push "$IMAGE:$TAG"
+        run: |
+          docker push "$IMAGE:$TAG"
+          echo "Published \`$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"
