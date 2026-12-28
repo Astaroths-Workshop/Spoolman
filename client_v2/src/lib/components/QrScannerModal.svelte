@@ -15,12 +15,17 @@
 	} from '$lib/utils/cameraChoice';
 	import * as m from '$lib/paraglide/messages';
 	import X from '@lucide/svelte/icons/x';
+	import MoveSpool from './MoveSpool.svelte';
 
 	interface Props {
 		open: boolean;
 		onclose?: () => void;
 	}
 	let { open, onclose }: Props = $props();
+
+	/** Whether a scan opens or adds something, or picks up a spool to put it elsewhere. */
+	let mode = $state<'open' | 'move'>('open');
+	let mover = $state<ReturnType<typeof MoveSpool> | null>(null);
 
 	let video = $state<HTMLVideoElement | null>(null);
 	let error = $state<string | null>(null);
@@ -37,6 +42,7 @@
 	let active: QrScanner | null = null;
 
 	function close() {
+		mode = 'open';
 		onclose?.();
 	}
 
@@ -76,6 +82,10 @@
 	// A scanned code that decodes to a Spoolman spool or filament opens it in the
 	// Library. Non-Spoolman codes are ignored so the camera keeps scanning.
 	function onDecode(result: QrScanner.ScanResult) {
+		if (mode === 'move') {
+			void mover?.scan(result.data, false);
+			return;
+		}
 		const ref = parseSpoolCode(result.data);
 		if (ref === null) return;
 		close();
@@ -85,11 +95,15 @@
 	// The barcode on a box: add spools of the filament it belongs to, or have it picked first.
 	let lookingUp = false;
 	async function onBarcode(code: string) {
+		if (mode === 'move') {
+			void mover?.scan(code, true);
+			return;
+		}
 		if (lookingUp) return;
 		lookingUp = true;
 		try {
 			const filament = await spoolSource.findFilamentByBarcode(code);
-			if (!open) return; // closed while looking it up
+			if (!open || mode !== 'open') return; // closed or switched while looking it up
 			close();
 			ui.openAddModal(filament?.id, code);
 		} catch (err) {
@@ -227,7 +241,20 @@
 				<button class="x" onclick={close} aria-label={m['buttons.close']()}><X size={16} /></button>
 			</div>
 
-			<p class="hint">{m['scanner.description']()}</p>
+			<div class="modes" role="group" aria-label={m['scanner.mode']()}>
+				<button aria-pressed={mode === 'open'} onclick={() => (mode = 'open')}
+					>{m['scanner.modeOpen']()}</button
+				>
+				<button aria-pressed={mode === 'move'} onclick={() => (mode = 'move')}
+					>{m['scanner.modeMove']()}</button
+				>
+			</div>
+
+			{#if mode === 'move'}
+				<MoveSpool bind:this={mover} onnavigate={close} />
+			{:else}
+				<p class="hint">{m['scanner.description']()}</p>
+			{/if}
 
 			<div class="stage">
 				<!-- qr-scanner measures the picture only once, but its size changes with the resolution. -->
@@ -272,6 +299,7 @@
 		align-items: flex-start;
 		justify-content: center;
 		padding: 8vh 16px 16px;
+		overflow-y: auto;
 	}
 	.modal {
 		width: 460px;
@@ -306,6 +334,28 @@
 	}
 	.x:hover {
 		color: var(--text);
+	}
+	.modes {
+		display: flex;
+		margin: 12px 20px 0;
+		border: 1px solid var(--border-input);
+		border-radius: var(--radius);
+		overflow: hidden;
+	}
+	.modes button {
+		flex: 1;
+		padding: 8px 10px;
+		font: inherit;
+		font-size: 13px;
+		color: var(--text-2);
+		background: var(--input-bg);
+		border: none;
+		cursor: pointer;
+	}
+	.modes button[aria-pressed='true'] {
+		color: var(--text);
+		background: var(--accent-wash);
+		font-weight: 600;
 	}
 	.hint {
 		padding: 8px 20px 0;

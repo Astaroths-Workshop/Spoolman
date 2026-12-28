@@ -24,6 +24,7 @@
 	let search = $state('');
 	let onlyOwned = $state(false);
 	let onlyAvailable = $state(false);
+	let onlyLow = $state(false);
 
 	async function loadStock(signal: AbortSignal) {
 		const [f, s, v] = await Promise.all([
@@ -62,7 +63,7 @@
 	});
 
 	let range = $derived(catalog && buildRange(catalog, filaments, spools, vendors));
-	let shown = $derived(range && filterRange(range, { search, onlyOwned, onlyAvailable }));
+	let shown = $derived(range && filterRange(range, { search, onlyOwned, onlyAvailable, onlyLow }));
 	let colors = $derived(range?.products.flatMap((p) => p.colors) ?? []);
 	// The oldest page decides how current the whole range is.
 	let asOf = $derived(catalog?.products.map((p) => p.fetched).sort()[0]);
@@ -83,6 +84,9 @@
 </script>
 
 {#snippet stockLines(stock: Stock)}
+	{#if stock.low}
+		<a class="low" href={libraryHref('filament', stock.filaments[0].id)}>{m['reorder.badge']()}</a>
+	{/if}
 	{#if stock.spools > 0}
 		<a class="stock" href={libraryHref('filament', stock.filaments[0].id)}>
 			<strong>{weightAuto(stock.grams)}</strong> · {m['bambu.spools']({ count: stock.spools })}
@@ -125,6 +129,10 @@
 					ariaLabel={m['bambu.onlyAvailable']()}
 				/>
 				{m['bambu.onlyAvailable']()}
+			</span>
+			<span class="switch">
+				<Toggle checked={onlyLow} onchange={(v) => (onlyLow = v)} ariaLabel={m['bambu.onlyLow']()} />
+				{m['bambu.onlyLow']()}
 			</span>
 		{/if}
 	</div>
@@ -292,6 +300,10 @@
 		font-weight: 400;
 		font-size: 11px;
 		color: var(--text-dim);
+	}
+	.low {
+		font-weight: 600;
+		color: var(--danger);
 	}
 	.stock {
 		color: var(--accent-soft);

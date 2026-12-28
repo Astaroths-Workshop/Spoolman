@@ -1,5 +1,6 @@
 import type { StoreCatalog, StoreColor, StoreProduct } from '$lib/api/bambuStore';
 import type { Filament, Spool, Vendor } from '$lib/types';
+import { needsReorder } from '$lib/utils/reorder';
 
 // Joins the store's range with what is on the shelf. Pure, so it can be tested without a server.
 
@@ -11,6 +12,8 @@ export interface Stock {
 	locations: { name: string; spools: number }[];
 	/** The user's filaments behind this stock. Can exist without any spool left. */
 	filaments: Filament[];
+	/** Less than the filaments' reorder limit is left. */
+	low: boolean;
 }
 
 export interface RangeColor {
@@ -40,13 +43,15 @@ export function stockOf(filaments: Filament[], spools: Spool[]): Stock {
 	const mine = spools.filter((s) => !s.archived && ids.has(s.filamentId) && s.remaining > 0);
 	const counts: Record<string, number> = {};
 	for (const s of mine) counts[s.location] = (counts[s.location] ?? 0) + 1;
+	const grams = mine.reduce((sum, s) => sum + s.remaining, 0);
 	return {
-		grams: mine.reduce((sum, s) => sum + s.remaining, 0),
+		grams,
 		spools: mine.length,
 		locations: Object.entries(counts)
 			.map(([name, n]) => ({ name, spools: n }))
 			.sort((a, b) => Number(!a.name) - Number(!b.name) || a.name.localeCompare(b.name)),
-		filaments
+		filaments,
+		low: needsReorder(grams, filaments)
 	};
 }
 
@@ -89,6 +94,7 @@ export interface RangeFilter {
 	search: string;
 	onlyOwned: boolean;
 	onlyAvailable: boolean;
+	onlyLow: boolean;
 }
 
 /** Narrow the range down to matching colors; products left without any are dropped. */
@@ -103,6 +109,7 @@ export function filterRange(range: Range, filter: RangeFilter): Range {
 					(c) =>
 						(!filter.onlyOwned || c.stock.spools > 0) &&
 						(!filter.onlyAvailable || c.available) &&
+						(!filter.onlyLow || c.stock.low) &&
 						matches(`${product.name} ${c.color.name} ${c.color.code}`)
 				)
 			}))
@@ -111,7 +118,9 @@ export function filterRange(range: Range, filter: RangeFilter): Range {
 			? []
 			: range.unlisted.filter(
 					({ filament, stock }) =>
-						(!filter.onlyOwned || stock.spools > 0) && matches(`${filament.material} ${filament.name}`)
+						(!filter.onlyOwned || stock.spools > 0) &&
+						(!filter.onlyLow || stock.low) &&
+						matches(`${filament.material} ${filament.name}`)
 				)
 	};
 }

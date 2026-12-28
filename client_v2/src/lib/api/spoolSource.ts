@@ -254,6 +254,12 @@ class HttpSpoolSource {
 		return filaments.map((m) => m.entity).slice(0, limit);
 	}
 
+	/** Every spool of a filament that isn't archived. */
+	async spoolsOfFilament(id: string): Promise<Spool[]> {
+		const { items } = await getList('/spool', { 'filament.id': id });
+		return items.map((s) => mapSpool(s as Json));
+	}
+
 	/** The filament carrying this barcode (see utils/barcode.ts), if there is one. */
 	async findFilamentByBarcode(code: string): Promise<Filament | undefined> {
 		// The API matches parts of the field; without its zeros a UPC is found in either notation.
