@@ -4,6 +4,23 @@ import { normalizeBarcode } from './barcode';
 // iPhones and in Firefox, so this brings a decoder along; it is only loaded once a scanner opens.
 
 const INTERVAL_MS = 150;
+/** Pixels a side at which the whole picture is read; more only costs time. */
+const MAX_WHOLE = 1080;
+/** Share of the picture inside the frame that qr-scanner draws. */
+const FRAME = 2 / 3;
+
+/**
+ * Switches a running camera to its full resolution. qr-scanner takes any picture 1024 pixels wide,
+ * in which the small barcodes on some boxes only get readable so close that phones can't focus.
+ */
+export async function useFullResolution(video: HTMLVideoElement): Promise<void> {
+	const track = video.srcObject instanceof MediaStream ? video.srcObject.getVideoTracks()[0] : undefined;
+	try {
+		await track?.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2160 } });
+	} catch (err) {
+		console.warn('The camera keeps its resolution:', err);
+	}
+}
 
 async function loadReader() {
 	const [{ prepareZXingModule, readBarcodes }, { default: wasmUrl }] = await Promise.all([
@@ -15,7 +32,7 @@ async function loadReader() {
 	return readBarcodes;
 }
 
-/** Calls `onCode` for every barcode read twice in a row, until the returned function is called. */
+/** Calls `onCode` for every barcode read twice, with no other in between, until the returned function is called. */
 export function watchBarcodes(video: HTMLVideoElement, onCode: (code: string) => void): () => void {
 	let stopped = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -26,17 +43,22 @@ export function watchBarcodes(video: HTMLVideoElement, onCode: (code: string) =>
 		const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
 		if (!context) return;
 
+		let closeUp = false;
 		const tick = async () => {
-			// The scanner shows the centered square of the picture, so only that part is read.
-			const size = Math.min(video.videoWidth, video.videoHeight);
-			if (size > 0) {
+			// The scanner shows the centered square of the picture. It is read in turns: all of it, for
+			// codes held close, and the marked frame in full detail, for small ones further away.
+			const square = Math.min(video.videoWidth, video.videoHeight);
+			if (square > 0) {
+				closeUp = !closeUp && square > MAX_WHOLE;
+				const part = closeUp ? Math.round(square * FRAME) : square;
+				const size = closeUp ? part : Math.min(part, MAX_WHOLE);
 				context.canvas.width = context.canvas.height = size;
 				context.drawImage(
 					video,
-					(video.videoWidth - size) / 2,
-					(video.videoHeight - size) / 2,
-					size,
-					size,
+					(video.videoWidth - part) / 2,
+					(video.videoHeight - part) / 2,
+					part,
+					part,
 					0,
 					0,
 					size,
@@ -47,10 +69,10 @@ export function watchBarcodes(video: HTMLVideoElement, onCode: (code: string) =>
 					formats: ['EAN13', 'UPCA', 'Code128']
 				});
 				if (stopped) return;
-				const code = found.map((f) => normalizeBarcode(f.text)).find((c) => c !== null) ?? null;
+				const code = found.map((f) => normalizeBarcode(f.text)).find((c) => c !== null);
 				// The check digit lets one misread in ten through; the same one twice is unlikely.
 				if (code && code === last) onCode(code);
-				last = code;
+				if (code) last = code;
 			}
 			if (!stopped) timer = setTimeout(() => tick().catch(report), INTERVAL_MS);
 		};
