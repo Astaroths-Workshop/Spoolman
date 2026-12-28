@@ -1,0 +1,147 @@
+# Image for the homelab this fork is made for. Only this workflow should be active in the fork,
+# upstream's ci.yml publishes under donkie/spoolman.
+#
+# Release: tag the branch "homelab" as homelab-<Spoolman version>.<n>, e.g. homelab-0.27.1.1
+# -> ghcr.io/astaroths-workshop/spoolman:0.27.1-homelab.1
+name: Homelab image
+
+on:
+  pull_request:
+    branches: [homelab]
+  push:
+    tags: ["homelab-*"]
+
+permissions: {}
+
+concurrency:
+  group: homelab-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/astaroths-workshop/spoolman
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # only used for tags, see "Log in" and "Push"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the image tag
+        id: tag
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            build=${GITHUB_REF_NAME#"homelab-$version."}
+            case "$build" in
+              '' | *[!0-9]*)
+                echo "The tag $GITHUB_REF_NAME must be homelab-$version.<number>" >&2
+                exit 1
+                ;;
+            esac
+          else
+            build=0
+          fi
+          echo "tag=$version-homelab.$build" >> "$GITHUB_OUTPUT"
+
+      # No caches: they could be filled by a pull request and end up in a published image.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Check and test the server
+        run: |
+          uv sync --locked --python 3.14
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run pytest -q tests
+
+      - name: Check, test and build the client
+        working-directory: client_v2
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npx eslint .
+          npx vitest run
+          npm run build
+
+      # The Dockerfile copies both clients. The legacy one (SPOOLMAN_LEGACY_CLIENT) isn't used here.
+      - name: Leave out the legacy client
+        run: |
+          mkdir -p client/dist
+          echo "The legacy client is not part of this image." > client/dist/index.html
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker buildx build --load --tag "$IMAGE:$TAG" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --build-arg "GIT_COMMIT=$(git rev-parse --short HEAD)" \
+            --build-arg "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
+
+      - name: Start the image and call it
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker run -d --name smoke -p 127.0.0.1:7912:7912 -e SPOOLMAN_PORT=7912 "$IMAGE:$TAG"
+          url=http://127.0.0.1:7912
+          for _ in $(seq 30); do curl -fs "$url/api/v1/health" && break; sleep 2; done
+          curl -fsS "$url/api/v1/health"
+          curl -fsS "$url/api/v1/bambu-store" | grep -q '"enabled":false'
+          curl -fsS "$url/bambu" | grep -qi "<!doctype html>"
+          curl -fsS "$url/api/v1/spool"
+
+      - name: Logs of the image
+        if: failure()
+        run: docker logs smoke
+
+      # Upstream's own tests, as in its ci.yml but only for what is used here: SQLite and the current
+      # client. The compose files expect upstream's image name.
+      - name: API tests
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker rm -f smoke
+          docker tag "$IMAGE:$TAG" donkie/spoolman:test
+          docker build --quiet --tag donkie/spoolman-tester:latest tests_integration
+          docker compose -f tests_integration/docker-compose-sqlite.yml up \
+            --abort-on-container-exit --exit-code-from tester
+          docker compose -f tests_integration/docker-compose-sqlite.yml down --volumes
+
+      - name: Browser tests
+        run: |
+          docker run -d --name browser -p 127.0.0.1:8001:8000 donkie/spoolman:test
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:8001/api/v1/health && break; sleep 2; done
+          cd tests_frontend_v2
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test --project=chromium
+
+      - name: Logs of the browser tests' server
+        if: failure()
+        run: docker logs browser
+
+      - name: Log in
+        if: github.ref_type == 'tag'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: docker push "$IMAGE:$TAG"

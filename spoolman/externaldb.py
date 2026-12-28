@@ -222,6 +222,11 @@ def search_filaments(query: str, limit: int, offset: int = 0) -> tuple[list[Exte
     return matches[offset : offset + limit], len(matches)
 
 
+def get_filaments_by_manufacturer(manufacturer: str) -> list[ExternalFilament]:
+    """Get all external filaments of one manufacturer, in catalog order."""
+    return [f for _, f in _load_filaments() if f.manufacturer == manufacturer]
+
+
 async def _sync() -> None:
     logger.info("Syncing external DB.")
 

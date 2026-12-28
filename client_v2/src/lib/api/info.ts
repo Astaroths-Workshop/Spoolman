@@ -9,6 +9,7 @@ export interface Info {
 	backups_dir: string;
 	db_type: string;
 	external_db_name: string;
+	bambu_store_enabled?: boolean;
 	git_commit?: string;
 	build_date?: string;
 	latest_version?: string | null;

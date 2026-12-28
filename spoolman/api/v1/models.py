@@ -856,6 +856,11 @@ class Info(BaseModel):
         description="Display name for the external filament library, configurable via EXTERNAL_DB_NAME.",
         examples=["SpoolmanDB"],
     )
+    bambu_store_enabled: bool = Field(
+        default=False,
+        description="True if the Bambu Lab store's range is synced, configurable via BAMBU_STORE_URL.",
+        examples=[False],
+    )
     git_commit: str | None = Field(None, examples=["a1b2c3d"])
     build_date: SpoolmanDateTime | None = Field(None, examples=["2021-01-01T00:00:00Z"])
     latest_version: str | None = Field(

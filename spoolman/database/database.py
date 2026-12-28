@@ -240,6 +240,8 @@ class Database:
         try:
             self.backup(pending)
 
+            # filecmp caches results by size and mtime, which quick successive backups can share.
+            filecmp.clear_cache()
             if newest.exists() and filecmp.cmp(pending, newest, shallow=False):
                 logger.info("Database is unchanged since %s, keeping the existing backup history.", newest)
                 return BackupResult(newest, created=False)
