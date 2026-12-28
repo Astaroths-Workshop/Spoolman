@@ -9,12 +9,15 @@ class ServerInfo {
 	// backend, "SpoolmanDB" by default). Used as the label/badge for external
 	// results and interpolated into localized strings via the {name} parameter.
 	externalDbName = $state('SpoolmanDB');
+	// Whether the server syncs the Bambu Lab store's range (BAMBU_STORE_URL).
+	bambuStore = $state(false);
 	loaded = $state(false);
 
 	async load() {
 		try {
 			const info = await getInfo();
 			if (info.external_db_name) this.externalDbName = info.external_db_name;
+			this.bambuStore = info.bambu_store_enabled ?? false;
 		} catch (e) {
 			console.error('Failed to load server info', e);
 		} finally {

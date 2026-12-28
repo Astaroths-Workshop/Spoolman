@@ -8,14 +8,17 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Check from '@lucide/svelte/icons/check';
 	import { catalogHref, parseLibraryState } from '$lib/library/params';
+	import { serverInfo } from '$lib/stores/serverInfo.svelte';
 	import * as m from '$lib/paraglide/messages';
 
-	const tabs = [
+	const allTabs = [
 		{ href: '/', label: m['nav.library'] },
 		{ href: '/dashboard', label: m['dashboard.dashboard'] },
+		{ href: '/bambu', label: m['nav.bambu'] },
 		{ href: '/labels', label: m['nav.labels'] },
 		{ href: '/settings', label: m['settings.header'] }
 	] satisfies { href: Pathname; label: () => string }[];
+	let tabs = $derived(allTabs.filter((tab) => tab.href !== '/bambu' || serverInfo.bambuStore));
 
 	// The deploy base path, without its trailing slash (resolve('/') === `${base}/`).
 	const basePath = resolve('/').replace(/\/$/, '');

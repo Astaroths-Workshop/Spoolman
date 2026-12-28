@@ -1,0 +1,324 @@
+<script lang="ts">
+	/* eslint-disable svelte/no-navigation-without-resolve --
+	   Internal hrefs come from libraryHref(), which already applies the deploy base path;
+	   the others point at the store. */
+	import Swatch from '$components/Swatch.svelte';
+	import Toggle from '$components/Toggle.svelte';
+	import { getStoreCatalog, type StoreCatalog, type StoreVariant } from '$lib/api/bambuStore';
+	import { getList, isAbortError } from '$lib/api/http';
+	import { live } from '$lib/api/live';
+	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
+	import { buildRange, filterRange, type Stock } from '$lib/bambu/range';
+	import { libraryHref } from '$lib/library/params';
+	import type { Filament, Spool, Vendor } from '$lib/types';
+	import { weightAuto } from '$lib/utils/format';
+	import { getLocale } from '$lib/paraglide/runtime';
+	import * as m from '$lib/paraglide/messages';
+
+	let catalog = $state.raw<StoreCatalog>();
+	let filaments = $state.raw<Filament[]>([]);
+	let spools = $state.raw<Spool[]>([]);
+	let vendors = $state.raw<Vendor[]>([]);
+	let failed = $state(false);
+
+	let search = $state('');
+	let onlyOwned = $state(false);
+	let onlyAvailable = $state(false);
+
+	async function loadStock(signal: AbortSignal) {
+		const [f, s, v] = await Promise.all([
+			getList('/filament', {}, signal),
+			getList('/spool', {}, signal),
+			getList('/vendor', {}, signal)
+		]);
+		filaments = f.items.map((x) => mapFilament(x as object));
+		spools = s.items.map((x) => mapSpool(x as object));
+		vendors = v.items.map((x) => mapVendor(x as object));
+	}
+
+	$effect(() => {
+		const ac = new AbortController();
+		const onError = (e: unknown) => {
+			if (isAbortError(e, ac.signal)) return;
+			console.error('Failed to load the Bambu range', e);
+			failed = true;
+		};
+		Promise.all([getStoreCatalog(ac.signal), loadStock(ac.signal)])
+			.then(([c]) => (catalog = c))
+			.catch(onError);
+
+		// Adding several spools sends one event each, so wait for the burst to end.
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const reload = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => loadStock(ac.signal).catch(onError), 300);
+		};
+		const stops = (['spool', 'filament', 'vendor'] as const).map((r) => live.subscribe(r, {}, reload));
+		return () => {
+			ac.abort();
+			clearTimeout(timer);
+			for (const stop of stops) stop();
+		};
+	});
+
+	let range = $derived(catalog && buildRange(catalog, filaments, spools, vendors));
+	let shown = $derived(range && filterRange(range, { search, onlyOwned, onlyAvailable }));
+	let colors = $derived(range?.products.flatMap((p) => p.colors) ?? []);
+	// The oldest page decides how current the whole range is.
+	let asOf = $derived(catalog?.products.map((p) => p.fetched).sort()[0]);
+
+	const dateTime = (iso: string) =>
+		new Date(iso).toLocaleString(getLocale(), { dateStyle: 'short', timeStyle: 'short' });
+	const price = (v: StoreVariant) =>
+		v.price === undefined
+			? ''
+			: v.price.toLocaleString(
+					getLocale(),
+					v.currency ? { style: 'currency', currency: v.currency } : undefined
+				);
+	// The weight is only worth the space where it isn't the usual 1 kg.
+	const packaging = (v: StoreVariant) =>
+		(v.packaging === 'refill' ? m['bambu.refill']() : m['bambu.spool']()) +
+		(v.weight && v.weight !== 1000 ? ` ${weightAuto(v.weight)}` : '');
+</script>
+
+{#snippet stockLines(stock: Stock)}
+	{#if stock.spools > 0}
+		<a class="stock" href={libraryHref('filament', stock.filaments[0].id)}>
+			<strong>{weightAuto(stock.grams)}</strong> · {m['bambu.spools']({ count: stock.spools })}
+		</a>
+		<div class="locations">
+			{stock.locations.map((l) => `${l.name || m['bambu.noLocation']()}: ${l.spools}`).join(' · ')}
+		</div>
+	{:else}
+		<div class="stock empty">{m['bambu.none']()}</div>
+	{/if}
+{/snippet}
+
+<svelte:head><title>{m['bambu.title']()} | Spoolman</title></svelte:head>
+
+<div class="page">
+	<div class="head">
+		<h1 class="title">{m['bambu.title']()}</h1>
+		{#if catalog?.enabled}
+			<span class="hint">
+				{m['bambu.summary']({
+					owned: colors.filter((c) => c.stock.spools > 0).length,
+					total: colors.length
+				})}
+			</span>
+			<input
+				class="search"
+				type="search"
+				placeholder={m['bambu.search']()}
+				aria-label={m['bambu.search']()}
+				bind:value={search}
+			/>
+			<span class="switch">
+				<Toggle checked={onlyOwned} onchange={(v) => (onlyOwned = v)} ariaLabel={m['bambu.onlyOwned']()} />
+				{m['bambu.onlyOwned']()}
+			</span>
+			<span class="switch">
+				<Toggle
+					checked={onlyAvailable}
+					onchange={(v) => (onlyAvailable = v)}
+					ariaLabel={m['bambu.onlyAvailable']()}
+				/>
+				{m['bambu.onlyAvailable']()}
+			</span>
+		{/if}
+	</div>
+
+	{#if failed}
+		<p class="notice" role="alert">{m['bambu.error']()}</p>
+	{/if}
+	{#if catalog && !catalog.enabled}
+		<p class="notice">{m['bambu.disabled']()}</p>
+	{:else if catalog && shown}
+		{#if catalog.paused_until}
+			<p class="notice">{m['bambu.paused']({ time: dateTime(catalog.paused_until) })}</p>
+		{:else if catalog.pending > 0 || catalog.products.length === 0}
+			<p class="notice">{m['bambu.pending']({ count: catalog.pending })}</p>
+		{/if}
+
+		{#each shown.products as { product, colors } (product.slug)}
+			<section>
+				<h2>
+					<a href={product.url} target="_blank" rel="noreferrer">{product.name}</a>
+					<span class="hint">{colors.length}</span>
+				</h2>
+				<div class="grid">
+					{#each colors as { color, stock } (color.code)}
+						<article class="tile" class:owned={stock.spools > 0}>
+							<Swatch
+								colors={color.color_hexes.map((h) => '#' + h)}
+								direction={color.multi_color_direction}
+								size={34}
+							/>
+							<div class="body">
+								<div class="name">{color.name} <span class="code">{color.code}</span></div>
+								{@render stockLines(stock)}
+								<div class="offers">
+									{#each color.variants as v (v.url)}
+										<a class:out={!v.available} href={v.url} target="_blank" rel="noreferrer">
+											{packaging(v)}
+											{v.available ? price(v) : m['bambu.soldOut']()}
+										</a>
+									{/each}
+								</div>
+							</div>
+						</article>
+					{/each}
+				</div>
+			</section>
+		{/each}
+
+		{#if shown.unlisted.length > 0 && catalog.pending === 0}
+			<section>
+				<h2>{m['bambu.unlisted']()} <span class="hint">{m['bambu.unlistedHint']()}</span></h2>
+				<div class="grid">
+					{#each shown.unlisted as { filament, stock } (filament.id)}
+						<article class="tile" class:owned={stock.spools > 0}>
+							<Swatch colors={filament.colors} direction={filament.multiColorDirection} size={34} />
+							<div class="body">
+								<div class="name">{filament.material} {filament.name}</div>
+								{@render stockLines(stock)}
+							</div>
+						</article>
+					{/each}
+				</div>
+			</section>
+		{/if}
+
+		{#if colors.length > 0 && shown.products.length === 0 && shown.unlisted.length === 0}
+			<p class="notice">{m['bambu.noMatch']()}</p>
+		{/if}
+		{#if asOf}
+			<p class="hint">{m['bambu.asOf']({ time: dateTime(asOf) })}</p>
+		{/if}
+	{/if}
+</div>
+
+<style>
+	.page {
+		flex: 1;
+		min-height: 0;
+		padding: 20px 22px 40px;
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 10px 16px;
+		margin-bottom: 16px;
+	}
+	.title {
+		margin: 0;
+		font-weight: 700;
+		font-size: 16px;
+	}
+	.hint {
+		font-size: 12px;
+		font-weight: 400;
+		color: var(--text-dim);
+	}
+	.search {
+		flex: 1 1 200px;
+		max-width: 320px;
+		padding: 7px 10px;
+		font: inherit;
+		font-size: 13px;
+		color: var(--text);
+		background: var(--input-bg);
+		border: 1px solid var(--border-input);
+		border-radius: var(--radius);
+	}
+	.switch {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 12.5px;
+		color: var(--text-2);
+	}
+	.notice {
+		margin: 0 0 16px;
+		padding: 10px 12px;
+		font-size: 13px;
+		color: var(--text-2);
+		background: var(--surface-2);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-md);
+	}
+	section {
+		margin-bottom: 24px;
+	}
+	h2 {
+		margin: 0 0 10px;
+		font-size: 14px;
+		font-weight: 600;
+	}
+	h2 a {
+		color: var(--text);
+	}
+	.grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+		gap: 8px;
+	}
+	.tile {
+		display: flex;
+		gap: 11px;
+		padding: 10px;
+		background: var(--surface-sunken);
+		border: 1px solid var(--border-soft);
+		border-radius: var(--radius-md);
+	}
+	.tile.owned {
+		background: var(--surface-raised);
+		border-color: var(--accent);
+	}
+	.body {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		font-size: 12.5px;
+	}
+	.name {
+		font-weight: 600;
+		color: var(--text);
+	}
+	.code {
+		font-weight: 400;
+		font-size: 11px;
+		color: var(--text-dim);
+	}
+	.stock {
+		color: var(--accent-soft);
+	}
+	.stock.empty,
+	.locations {
+		color: var(--text-dim);
+	}
+	.locations {
+		font-size: 11.5px;
+	}
+	.offers {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 10px;
+		font-size: 11.5px;
+	}
+	.offers a {
+		color: var(--text-2);
+	}
+	.offers a.out {
+		color: var(--text-dim);
+	}
+	a {
+		text-decoration: none;
+	}
+	a:hover {
+		text-decoration: underline;
+	}
+</style>
