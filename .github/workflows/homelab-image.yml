@@ -106,6 +106,32 @@ jobs:
         if: failure()
         run: docker logs smoke
 
+      # Upstream's own tests, as in its ci.yml but only for what is used here: SQLite and the current
+      # client. The compose files expect upstream's image name.
+      - name: API tests
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker rm -f smoke
+          docker tag "$IMAGE:$TAG" donkie/spoolman:test
+          docker build --quiet --tag donkie/spoolman-tester:latest tests_integration
+          docker compose -f tests_integration/docker-compose-sqlite.yml up \
+            --abort-on-container-exit --exit-code-from tester
+          docker compose -f tests_integration/docker-compose-sqlite.yml down --volumes
+
+      - name: Browser tests
+        run: |
+          docker run -d --name browser -p 127.0.0.1:8001:8000 donkie/spoolman:test
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:8001/api/v1/health && break; sleep 2; done
+          cd tests_frontend_v2
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npx playwright test --project=chromium
+
+      - name: Logs of the browser tests' server
+        if: failure()
+        run: docker logs browser
+
       - name: Log in
         if: github.ref_type == 'tag'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
