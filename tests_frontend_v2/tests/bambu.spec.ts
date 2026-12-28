@@ -107,3 +107,57 @@ test("shows the stock of a color, updates it live and filters by it", async ({ p
     await request.delete(`${API_BASE}/vendor/${vendor}`);
   }
 });
+
+test("a filament is marked for reordering below its own limit", async ({ page, request }) => {
+  const post = async (path: string, data: object): Promise<number> => {
+    const response = await request.post(`${API_BASE}/${path}`, { data });
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).id;
+  };
+  const limit = async (id: number) => (await (await request.get(`${API_BASE}/filament/${id}`)).json()).extra;
+  const vendor = await post("vendor", { name: "Bambu Lab" });
+  const filament = await post("filament", {
+    name: "Test Green",
+    material: "PLA",
+    vendor_id: vendor,
+    external_id: "test_pla_99001",
+    weight: 1000,
+    density: 1.24,
+    diameter: 1.75,
+  });
+  const spool = await post("spool", { filament_id: filament });
+
+  try {
+    await fakeStore(page);
+    await page.goto("/bambu");
+    const green = page.locator(".tile", { hasText: "99001" });
+    await expect(green).toContainText("1 kg · 1 spool");
+    await expect(green).not.toContainText("reorder");
+
+    // The first limit also defines the field it is kept in.
+    await green.locator(".stock").click();
+    const field = page.getByRole("textbox", { name: "Reorder below" });
+    await field.fill("2500");
+    await field.press("Tab");
+    await expect.poll(() => limit(filament)).toEqual({ reorder_below: "2500" });
+    await expect(page.locator(".insp .reorder")).toBeVisible();
+
+    await page.goto("/bambu");
+    await expect(green).toContainText("reorder");
+    await page.getByRole("switch", { name: "To reorder" }).click();
+    await expect(page.locator(".tile")).toHaveCount(1);
+
+    // Without a limit of its own, a full spool is enough again.
+    await green.locator(".low").click();
+    await field.fill("");
+    await field.press("Tab");
+    await expect.poll(() => limit(filament)).toEqual({});
+    await expect(page.locator(".insp .reorder")).toHaveCount(0);
+  } finally {
+    // Leave the shared database as the other specs expect it.
+    await request.delete(`${API_BASE}/spool/${spool}`);
+    await request.delete(`${API_BASE}/filament/${filament}`);
+    await request.delete(`${API_BASE}/vendor/${vendor}`);
+    await request.delete(`${API_BASE}/field/filament/reorder_below`);
+  }
+});

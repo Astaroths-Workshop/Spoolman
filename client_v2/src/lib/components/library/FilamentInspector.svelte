@@ -42,6 +42,13 @@
 	import { live } from '$lib/api/live';
 	import { makeSaver, makeExtraSaver } from '$lib/utils/saver';
 	import { trackSave } from '$lib/utils/autosave';
+	import {
+		DEFAULT_REORDER_BELOW,
+		ensureReorderField,
+		needsReorder,
+		ownReorderBelow,
+		REORDER_FIELD
+	} from '$lib/utils/reorder';
 	import * as m from '$lib/paraglide/messages';
 
 	let { filament }: { filament: Filament } = $props();
@@ -83,6 +90,8 @@
 	let filamentId = $derived(filament.id);
 	const SPOOL_PAGE = 100;
 	let spools = $state<Spool[]>([]);
+	/** Whether the list has arrived, before which it says nothing about the stock. */
+	let loaded = $state(false);
 	// Bumped by live spool events so adding/removing/editing a spool refetches
 	// this filament's list (the fetch below is server-ordered, not read from the
 	// cache, so it needs an explicit nudge to stay in sync).
@@ -119,7 +128,9 @@
 		)
 			.then((items) => {
 				// A spool used mid-load moves up the sort and can turn up on two pages.
-				if (!ctrl.signal.aborted) spools = [...new Map(items.map((s) => [s.id, s])).values()];
+				if (ctrl.signal.aborted) return;
+				spools = [...new Map(items.map((s) => [s.id, s])).values()];
+				loaded = true;
 			})
 			.catch((e) => {
 				if (!isAbortError(e, ctrl.signal)) console.error('Failed to load filament spools', e);
@@ -144,6 +155,26 @@
 		() => filament.extra
 	);
 	$effect(() => () => extraSaver.flush());
+
+	let lowStock = $derived(
+		needsReorder(
+			spools.reduce((sum, s) => sum + (s.archived ? 0 : s.remaining), 0),
+			[filament]
+		)
+	);
+	async function setReorderBelow(grams?: number) {
+		const id = filament.id;
+		try {
+			await ensureReorderField();
+		} catch (e) {
+			console.error('Failed to define the reorder field', e);
+			toasts.error(m['reorder.failed']());
+			return;
+		}
+		// The first limit ever has to wait for the field; don't put it on another filament then.
+		if (filament.id !== id) return;
+		extraSaver.change(REORDER_FIELD, grams === undefined ? undefined : String(Math.round(grams)));
+	}
 
 	// --- delete -------------------------------------------------------------
 
@@ -294,7 +325,7 @@
 		<span style="padding-left:20px"
 			>{m['inspector.spoolsCount']({ count: spools.length })}{#if spools.length}<span class="total"
 					>{m['inspector.spoolsTotalRemaining']({ weight: weightAuto(totalRemaining) })}</span
-				>{/if}</span
+				>{/if}{#if loaded && lowStock}<span class="total reorder">{m['reorder.badge']()}</span>{/if}</span
 		>
 		{#snippet right()}
 			<button
@@ -441,6 +472,19 @@
 						onchange={(v) => set({ price: v })}
 					/>
 				</Field>
+				<Field label={m['reorder.below']()} help={m['reorder.help']()}>
+					<NumberInput
+						dense
+						width="200px"
+						unit="g"
+						step={500}
+						min={0}
+						placeholder={String(DEFAULT_REORDER_BELOW)}
+						value={ownReorderBelow(filament) ?? ''}
+						onchange={(v) => setReorderBelow(v)}
+						onclear={() => setReorderBelow()}
+					/>
+				</Field>
 				<Field label={m['filament.fields.articleNumber']()} help={m['filament.fieldsHelp.articleNumber']()}>
 					<EditableField
 						value={filament.articleNumber ?? ''}
@@ -457,7 +501,13 @@
 				</Field>
 			</FieldGrid>
 
-			<ExtraFieldsSection entity="filament" extra={filament.extra} onchange={extraSaver.change} manage />
+			<ExtraFieldsSection
+				entity="filament"
+				extra={filament.extra}
+				onchange={extraSaver.change}
+				omit={[REORDER_FIELD]}
+				manage
+			/>
 
 			<TagsSection kind="filament" id={filament.id} tags={filament.tags} />
 		</div>
@@ -556,6 +606,9 @@
 		border-left: 1px solid var(--border-soft);
 		color: var(--text-muted);
 		font-weight: 400;
+	}
+	.reorder {
+		color: var(--danger);
 	}
 	.arch-toggle {
 		display: inline-flex;

@@ -30,13 +30,23 @@
 		 * entity above it (#992).
 		 */
 		headless?: boolean;
+		/** Keys the caller shows in a place of their own. */
+		omit?: string[];
 	}
-	let { entity, extra, onchange, readonly = false, manage = false, headless = false }: Props = $props();
+	let {
+		entity,
+		extra,
+		onchange,
+		readonly = false,
+		manage = false,
+		headless = false,
+		omit = []
+	}: Props = $props();
 
 	$effect(() => {
 		fields.ensure(entity);
 	});
-	let defs = $derived(fields.get(entity));
+	let defs = $derived(fields.get(entity).filter((f) => !omit.includes(f.key)));
 	// An empty list is only worth announcing once we know it IS the answer, rather
 	// than the definitions not having arrived yet.
 	let show = $derived(defs.length > 0 || (manage && fields.isLoaded(entity)));

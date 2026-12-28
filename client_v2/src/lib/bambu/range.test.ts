@@ -62,7 +62,7 @@ const spools = [
 	spool(7, 4, 1000)
 ];
 const range = buildRange(catalog, filaments, spools, vendors);
-const all = { search: '', onlyOwned: false, onlyAvailable: false };
+const all = { search: '', onlyOwned: false, onlyAvailable: false, onlyLow: false };
 const names = (r: typeof range) => r.products.flatMap((p) => p.colors.map((c) => c.color.name));
 
 describe('buildRange', () => {
@@ -96,6 +96,12 @@ describe('filterRange', () => {
 	it('searches product, color and code', () => {
 		expect(names(filterRange(range, { ...all, search: 'basic bl' }))).toEqual(['Black']);
 		expect(names(filterRange(range, { ...all, search: '11101' }))).toEqual(['Charcoal']);
+	});
+
+	it('finds what has to be reordered, even without a spool left', () => {
+		const low = filterRange(range, { ...all, onlyLow: true });
+		expect(names(low)).toEqual(['Charcoal']);
+		expect(low.unlisted.map((u) => u.filament.name)).toEqual(['Discontinued']);
 	});
 
 	it('narrows down to owned or available colors', () => {
