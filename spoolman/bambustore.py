@@ -61,6 +61,11 @@ class StoreVariant(BaseModel):
 class StoreColor(BaseModel):
     code: str = Field(description="Bambu Lab's five-digit color code.", examples=["10101"])
     name: str = Field(description="Color name.", examples=["Black"])
+    line: str | None = Field(
+        None,
+        description="Product line, if one product covers several.",
+        examples=["TPU 90A"],
+    )
     material: str | None = Field(None, description="Material according to the external filament database.")
     external_name: str | None = Field(None, description="Name in the external filament database.")
     external_ids: list[str] = Field(
@@ -143,13 +148,16 @@ def parse_product(slug: str, html: str, store_url: str) -> StoreProduct | None:
     name = group["name"].strip()
     colors: dict[str, StoreColor] = {}
     for item in group.get("hasVariant", []):
-        parts = [part.strip() for part in item["name"].removeprefix(group["name"]).lstrip(" -").split("/")]
+        # Only separators have spaces around them, "Rose Beige/Flesh" is one color.
+        parts = re.split(r"\s+/\s+", item["name"].removeprefix(group["name"]).lstrip(" -").strip())
         match = next(filter(None, map(_COLOR.match, parts)), None)
         if match is None:
             continue
         rest = " ".join(part for part in parts if part != match[0])
         offer = item.get("offers", {})
         color = colors.setdefault(match["code"], StoreColor(code=match["code"], name=match["name"], variants=[]))
+        # "TPU 85A / TPU 90A" sells both on one page and names the actual one per variant.
+        color.line = next((part for part in parts if part in name.split(" / ") and part != name), None)
         color.variants.append(
             StoreVariant(
                 packaging=Packaging.REFILL if "refill" in rest.lower() else Packaging.SPOOL,
@@ -221,7 +229,7 @@ def get_catalog() -> StoreCatalog:
     products = [state.products[slug] for slug in state.slugs if slug in state.products]
     for product in products:
         for color in product.colors:
-            matches = match_external(product.name, color.name, filaments)
+            matches = match_external(color.line or product.name, color.name, filaments)
             if not matches:
                 continue
             first = matches[0]

@@ -70,6 +70,14 @@ def test_product_groups_packagings_by_color():
     assert spool.url == f"{STORE}/products/pla-basic-filament?id=2"
 
 
+def test_product_covering_two_lines():
+    name = "TPU 85A / TPU 90A"
+    names = ("TPU 90A / 1 kg / Black (51103)", "TPU 85A / 1 kg / Rose Beige/Flesh(51201)")
+    product = bambustore.parse_product("tpu", page(name, [variant(f"{name} - {n}") for n in names]), STORE)
+    assert product is not None
+    assert [(c.line, c.name) for c in product.colors] == [("TPU 90A", "Black"), ("TPU 85A", "Rose Beige/Flesh")]
+
+
 @pytest.mark.parametrize("html", ["<title>Just a moment...</title>", page("Bundle", [variant("Bundle - 1kg*5")])])
 def test_page_without_colors_is_no_product(html: str):
     assert bambustore.parse_product("pla", html, STORE) is None

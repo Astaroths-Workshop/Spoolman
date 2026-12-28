@@ -16,6 +16,8 @@ export interface StoreVariant {
 export interface StoreColor {
 	code: string;
 	name: string;
+	/** Product line, if one product covers several, e.g. "TPU 90A". */
+	line?: string;
 	material?: string;
 	external_name?: string;
 	/** Ids of this color in the external filament database, one per net weight. */

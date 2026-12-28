@@ -156,7 +156,7 @@
 								size={34}
 							/>
 							<div class="body">
-								<div class="name">{color.name} <span class="code">{color.code}</span></div>
+								<div class="name">{color.line ?? ''} {color.name} <span class="code">{color.code}</span></div>
 								{@render stockLines(stock)}
 								<div class="offers">
 									{#each color.variants as v (v.url)}
