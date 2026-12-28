@@ -1,6 +1,6 @@
 import { normalizeBarcode } from './barcode';
 
-// Reads retail barcodes from a running camera. The browser's own BarcodeDetector is missing on
+// Reads the barcodes on filament boxes from a running camera. The browser's own BarcodeDetector is missing on
 // iPhones and in Firefox, so this brings a decoder along; it is only loaded once a scanner opens.
 
 const INTERVAL_MS = 150;
@@ -42,7 +42,7 @@ export function watchBarcodes(video: HTMLVideoElement, onCode: (code: string) =>
 					size,
 					size
 				);
-				// Bambu Lab prints its EANs as Code 128, which may just as well hold something else.
+				// Bambu Lab's EANs and Amazon's labels are Code 128, which may just as well hold something else.
 				const found = await read(context.getImageData(0, 0, size, size), {
 					formats: ['EAN13', 'UPCA', 'Code128']
 				});

@@ -23,6 +23,11 @@ describe('normalizeBarcode', () => {
 		expect(normalizeBarcode('0' + UPC)).toBe('0' + UPC);
 		expect(normalizeBarcode('00' + UPC)).toBe('0' + UPC);
 	});
+	it('accepts the label Amazon puts on boxes', () => {
+		expect(normalizeBarcode('X00227WFRX')).toBe('X00227WFRX');
+		expect(normalizeBarcode('X00227WFR')).toBeNull();
+		expect(normalizeBarcode('A00-K0-1.75-1000-SPL')).toBeNull();
+	});
 	it('rejects misread codes and anything else', () => {
 		expect(normalizeBarcode('4006381333932')).toBeNull();
 		expect(normalizeBarcode('WEB+SPOOLMAN:S-1')).toBeNull();

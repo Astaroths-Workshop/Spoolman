@@ -1,18 +1,22 @@
 import type { Filament } from '$lib/types';
 
-// The retail barcode on a filament's box (EAN/UPC), kept in the filament's article number. A color
+// The barcode on a filament's box (EAN/UPC, or Amazon's own label), kept in the filament's article number. A color
 // sold in several packagings has one barcode for each, so the field may hold several, separated by
 // spaces, next to whatever else the user keeps there.
 
 /** Longest article number the API accepts. */
 const MAX_ARTICLE_NUMBER = 64;
 
+/** Amazon's label for one article (FNSKU), which it sticks on the box over or instead of the EAN. */
+const AMAZON_LABEL = /^X00[0-9A-Z]{7}$/;
+
 /**
- * A retail code as a 13 or 14 digit GTIN, or null if it isn't a valid one. The same code reads as
+ * An Amazon label as it is, a retail code as a 13 or 14 digit GTIN, or null if it isn't a valid one. The same code reads as
  * 12 digits (UPC-A) or 13 (EAN-13 with a leading zero) depending on the scanner, hence the padding.
  */
 export function normalizeBarcode(raw: string): string | null {
 	const digits = raw.trim();
+	if (AMAZON_LABEL.test(digits)) return digits;
 	if (!/^(\d{8}|\d{12,14})$/.test(digits)) return null;
 	const sum = [...digits]
 		.reverse()
