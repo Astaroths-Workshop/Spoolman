@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { parseSpoolCode } from '$lib/utils/spoolCode';
-	import { watchBarcodes } from '$lib/utils/barcodeReader';
+	import { useFullResolution, watchBarcodes } from '$lib/utils/barcodeReader';
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { ui } from '$lib/stores/ui.svelte';
 	import {
@@ -58,6 +58,7 @@
 			// retry has to start it again.
 			if (!streamingCameraId()) await scanner.start();
 			if (scanner !== active) return; // closed while switching
+			if (video) void useFullResolution(video);
 			// qr-scanner opens some other camera if the requested one fails, so
 			// show and remember what is actually streaming.
 			currentCamera = streamingCameraId() ?? id;
@@ -178,6 +179,7 @@
 					return;
 				}
 				active = scanner;
+				void useFullResolution(el);
 				stopBarcodes = watchBarcodes(el, onBarcode);
 				currentCamera = streamingCameraId() ?? '';
 				// The camera is already running, so a failed listing only costs the picker.
@@ -228,7 +230,12 @@
 			<p class="hint">{m['scanner.description']()}</p>
 
 			<div class="stage">
-				<video bind:this={video} playsinline></video>
+				<!-- qr-scanner measures the picture only once, but its size changes with the resolution. -->
+				<video
+					bind:this={video}
+					playsinline
+					onresize={(e) => e.currentTarget.dispatchEvent(new Event('loadedmetadata'))}
+				></video>
 				{#if error}
 					<div class="msg error">{error}</div>
 				{:else if starting}

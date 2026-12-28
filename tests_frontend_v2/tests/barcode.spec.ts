@@ -18,12 +18,15 @@ const EAN = "6975337031178";
 const MODULES =
   "110100111001011001000011000010010101000110001011000010011011000110100111001101011110111011101001100111010111101100011101011";
 
-/** A one-frame video of the barcode on a light grey box, for Chromium's fake camera. */
+/**
+ * A one-frame video of the barcode on a light grey box, for Chromium's fake camera. The code is as
+ * small as on some boxes, so it is only readable if the scanner uses the camera's full resolution.
+ */
 function cameraShowing(code: string): string {
-  const [width, height, bar] = [1280, 720, 4];
+  const [width, height, bar] = [3840, 2160, 2];
   const luma = Buffer.alloc(width * height, 200);
   const left = (width - code.length * bar) / 2;
-  for (let y = 270; y < 450; y++)
+  for (let y = 1040; y < 1120; y++)
     for (let x = 0; x < code.length * bar; x++)
       if (code[Math.floor(x / bar)] === "1") luma[y * width + left + x] = 40;
   const file = join(mkdtempSync(join(tmpdir(), "spoolman-camera-")), "camera.y4m");
@@ -66,6 +69,13 @@ test("a barcode is learned once and then finds its filament and location", async
   const foreign: string[] = [];
   page.on("request", (r) => {
     if (/\.wasm/.test(r.url()) && new URL(r.url()).origin !== new URL(page.url()).origin) foreign.push(r.url());
+  });
+
+  // Like a phone, start with a small picture until more is asked for.
+  await page.addInitScript(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (c) =>
+      open({ video: { ...(c?.video as MediaTrackConstraints), width: { exact: 1280 }, height: { exact: 720 } } });
   });
 
   try {
