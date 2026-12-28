@@ -10,14 +10,17 @@ class UiState {
 	addModalFilamentId = $state<string | null>(null);
 	/** When set, the modal opens on a new-filament form copied from this filament. */
 	addModalDuplicateId = $state<string | null>(null);
+	/** The scanned barcode the modal was opened for; it is stored on the filament picked. */
+	addModalBarcode = $state<string | null>(null);
 
 	/** QR-code scanner modal (camera). */
 	scannerOpen = $state(false);
 
 	/** Open the Add-spools modal, optionally pre-seeded with a filament. */
-	openAddModal(filamentId?: string) {
+	openAddModal(filamentId?: string, barcode?: string) {
 		this.addModalFilamentId = filamentId ?? null;
 		this.addModalDuplicateId = null;
+		this.addModalBarcode = barcode ?? null;
 		this.addModalOpen = true;
 	}
 	/**
@@ -28,12 +31,14 @@ class UiState {
 	openDuplicateModal(filamentId: string) {
 		this.addModalFilamentId = null;
 		this.addModalDuplicateId = filamentId;
+		this.addModalBarcode = null;
 		this.addModalOpen = true;
 	}
 	closeAddModal() {
 		this.addModalOpen = false;
 		this.addModalFilamentId = null;
 		this.addModalDuplicateId = null;
+		this.addModalBarcode = null;
 	}
 
 	openScanner() {
