@@ -3,6 +3,9 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { parseSpoolCode } from '$lib/utils/spoolCode';
+	import { watchBarcodes } from '$lib/utils/barcodeReader';
+	import { spoolSource } from '$lib/api/spoolSource';
+	import { ui } from '$lib/stores/ui.svelte';
 	import {
 		type Camera,
 		rememberCamera,
@@ -78,6 +81,24 @@
 		goto(resolve(`/?sel=${ref.kind}:${ref.id}`));
 	}
 
+	// The barcode on a box: add spools of the filament it belongs to, or have it picked first.
+	let lookingUp = false;
+	async function onBarcode(code: string) {
+		if (lookingUp) return;
+		lookingUp = true;
+		try {
+			const filament = await spoolSource.findFilamentByBarcode(code);
+			if (!open) return; // closed while looking it up
+			close();
+			ui.openAddModal(filament?.id, code);
+		} catch (err) {
+			console.error('Failed to look up a barcode:', err);
+			error = m['scanner.error.lookup']();
+		} finally {
+			lookingUp = false;
+		}
+	}
+
 	/** Map a getUserMedia DOMException to a friendly reason (by its `name`). */
 	function messageForError(err: unknown): string {
 		const name = (err as { name?: string } | null)?.name ?? '';
@@ -125,6 +146,7 @@
 		const el = video;
 		let scanner: QrScanner | null = null;
 		let cancelled = false;
+		let stopBarcodes: (() => void) | undefined;
 		starting = true;
 
 		// qr-scanner is a browser-only library, so load it lazily inside the effect.
@@ -156,6 +178,7 @@
 					return;
 				}
 				active = scanner;
+				stopBarcodes = watchBarcodes(el, onBarcode);
 				currentCamera = streamingCameraId() ?? '';
 				// The camera is already running, so a failed listing only costs the picker.
 				const list = await navigator.mediaDevices.enumerateDevices().catch(() => []);
@@ -173,6 +196,7 @@
 		return () => {
 			cancelled = true;
 			active = null;
+			stopBarcodes?.();
 			scanner?.destroy();
 			scanner = null;
 		};

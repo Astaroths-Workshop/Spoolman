@@ -22,6 +22,14 @@
 	import { numErr } from '$lib/utils/validate';
 	import { parseDecimal } from '$lib/utils/numeric';
 	import {
+		hasBarcode,
+		rememberedLocation,
+		rememberLocation,
+		withBarcode,
+		withoutBarcode
+	} from '$lib/utils/barcode';
+	import { toasts } from '$lib/stores/toasts.svelte';
+	import {
 		FILAMENT_ADVANCED_KEYS,
 		FILAMENT_FIELD_ORDER,
 		emptyFilamentDraft,
@@ -39,9 +47,20 @@
 		presetFilamentId?: string | null;
 		/** When set, open straight to step 2 on a new filament copied from this one. */
 		duplicateFilamentId?: string | null;
+		/** The scanned barcode these spools were opened for. Ends up on the chosen filament. */
+		barcode?: string | null;
 		onclose?: () => void;
+		/** Back to the scanner, for the next box. */
+		onscan?: () => void;
 	}
-	let { open, presetFilamentId = null, duplicateFilamentId = null, onclose }: Props = $props();
+	let {
+		open,
+		presetFilamentId = null,
+		duplicateFilamentId = null,
+		barcode = null,
+		onclose,
+		onscan
+	}: Props = $props();
 
 	// A chosen filament is one from the local catalog, a SpoolmanDB entry, or —
 	// when `creating` — a brand-new filament described by the `nf` form.
@@ -259,7 +278,7 @@
 
 	function resetSpoolForm() {
 		count = '1';
-		location = '';
+		location = barcode ? rememberedLocation(barcode) : '';
 		lot = '';
 		comment = '';
 		fillMode = 'full';
@@ -346,6 +365,20 @@
 		onclose?.();
 	}
 
+	/** Put the scanned barcode on the filament, and take it off the one it was wrongly on. */
+	async function storeBarcode(code: string, filamentId: string) {
+		if (presetFilamentId && presetFilamentId !== filamentId) {
+			const old = await spoolSource.fetchFilament(presetFilamentId);
+			if (old)
+				await spoolSource.saveFilament(old.id, { articleNumber: withoutBarcode(old.articleNumber, code) });
+		}
+		const filament = await spoolSource.fetchFilament(filamentId);
+		if (!filament || hasBarcode(filament.articleNumber, code)) return;
+		const articleNumber = withBarcode(filament.articleNumber, code);
+		if (articleNumber === null) toasts.error(m['add.barcodeNoRoom']());
+		else await spoolSource.saveFilament(filamentId, { articleNumber });
+	}
+
 	async function submit(andAnother = false) {
 		if (submitting || !(creating || chosen)) return;
 		// The button stays clickable while the form is incomplete: a dead button
@@ -405,8 +438,16 @@
 			if (lastUsed) body.last_used = lastUsed;
 			if (Object.keys(extraValues).length) body.extra = extraValues;
 
+			// Before the spools: should it fail, pressing Add again doesn't add them twice.
+			if (barcode) {
+				await storeBarcode(barcode, String(filamentId));
+				rememberLocation(barcode, location.trim());
+			}
 			for (let i = 0; i < n; i++) await spoolSource.createSpool(body);
-			if (andAnother && created) {
+			if (andAnother && barcode) {
+				close();
+				onscan?.();
+			} else if (andAnother && created) {
 				// Just added a brand-new filament: the overwhelmingly likely next entry
 				// is a sibling of it (the multi-colour shopping trip this flow exists
 				// for), so hand back the same form pre-copied instead of an empty search.
@@ -521,6 +562,12 @@
 				{/if}
 				<button class="x" onclick={close} aria-label={m['buttons.close']()}><X size={16} /></button>
 			</div>
+
+			{#if barcode}
+				<div class="barcode">
+					{step === 1 ? m['add.barcodeNew']({ code: barcode }) : m['add.barcode']({ code: barcode })}
+				</div>
+			{/if}
 
 			{#if step === 1}
 				<div class="body">
@@ -870,7 +917,7 @@
 						<div class="summary">{summary}</div>
 						<div class="actions">
 							<Button variant="outline" disabled={submitting} onclick={() => submit(true)}
-								>{m['add.addAndNew']()}</Button
+								>{barcode ? m['add.addAndScan']() : m['add.addAndNew']()}</Button
 							>
 							<Button disabled={submitting} onclick={() => submit(false)}>
 								{submitting ? m['add.adding']() : m['add.addN']({ count: countN })}
@@ -943,6 +990,12 @@
 	}
 	.x:hover {
 		color: var(--text);
+	}
+	.barcode {
+		padding: 10px 20px 0;
+		font-size: 12.5px;
+		color: var(--text-muted);
+		flex: none;
 	}
 	.body {
 		padding: 14px 20px 20px;
@@ -1357,6 +1410,7 @@
 	}
 	.submit-row {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 12px;
 		margin-top: 18px;
@@ -1368,6 +1422,7 @@
 	}
 	.actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
 		flex: none;
 	}

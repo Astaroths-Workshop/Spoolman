@@ -28,6 +28,7 @@ import type { EntityType } from './fields';
 import { type ExternalFilament } from './external';
 import { searchAll } from './search';
 import { loadLayout } from '$lib/dashboard/layout';
+import { filamentWithBarcode } from '$lib/utils/barcode';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Json = Record<string, any>;
@@ -251,6 +252,14 @@ class HttpSpoolSource {
 		// hits here (results already upsert into the reactive cache).
 		const { filaments } = await searchAll(q, 20);
 		return filaments.map((m) => m.entity).slice(0, limit);
+	}
+
+	/** The filament carrying this barcode (see utils/barcode.ts), if there is one. */
+	async findFilamentByBarcode(code: string): Promise<Filament | undefined> {
+		// The API matches parts of the field; without its zeros a UPC is found in either notation.
+		const items = await getJson<Json[]>('/filament', { article_number: code.replace(/^0+/, '') });
+		const match = filamentWithBarcode(items.map(mapFilament), code);
+		return match && this.fetchFilament(match.id);
 	}
 
 	async searchExternalFilaments(

@@ -165,6 +165,8 @@
 	open={ui.addModalOpen}
 	presetFilamentId={ui.addModalFilamentId}
 	duplicateFilamentId={ui.addModalDuplicateId}
+	barcode={ui.addModalBarcode}
+	onscan={() => ui.openScanner()}
 	onclose={() => ui.closeAddModal()}
 />
 
