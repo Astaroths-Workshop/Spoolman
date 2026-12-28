@@ -5,33 +5,23 @@ import { expect, test } from "./fixtures";
 import { onlyVisible, openApp, unique } from "./helpers";
 
 /**
- * Adding spools by the barcode on their box. Chromium's fake camera shows a real
- * EAN-13, so this covers the whole way from the picture to the spool.
+ * Adding spools by the barcode on their box. Chromium's fake camera shows the code
+ * as Bambu Lab prints it, so this covers the whole way from the picture to the spool.
  */
 
 const API_BASE =
   process.env.SPOOLMAN_API_URL ?? `${process.env.SPOOLMAN_BASE_URL ?? "http://localhost:8001"}/api/v1`;
 
-const EAN = "4006381333931";
+const EAN = "6975337031178";
 
-/** The 95 modules of an EAN-13, "1" being a bar. */
-function modules(ean: string): string {
-  const L = "0001101 0011001 0010011 0111101 0100011 0110001 0101111 0111011 0110111 0001011".split(" ");
-  const flip = (s: string) => s.replace(/./g, (c) => (c === "0" ? "1" : "0"));
-  const R = L.map(flip);
-  const G = R.map((s) => [...s].reverse().join(""));
-  const parity = "LLLLLL LLGLGG LLGGLG LLGGGL LGLLGG LGGLLG LGGGLL LGLGLG LGLGGL LGGLGL".split(" ")[Number(ean[0])];
-  const digits = [...ean].map(Number);
-  const left = digits.slice(1, 7).map((d, i) => (parity[i] === "L" ? L : G)[d]);
-  const right = digits.slice(7).map((d) => R[d]);
-  return `101${left.join("")}01010${right.join("")}101`;
-}
+/** The EAN above as Code 128 ("1" being a bar), which is what Bambu Lab uses instead of EAN-13. */
+const MODULES =
+  "110100111001011001000011000010010101000110001011000010011011000110100111001101011110111011101001100111010111101100011101011";
 
 /** A one-frame video of the barcode on a light grey box, for Chromium's fake camera. */
-function cameraShowing(ean: string): string {
+function cameraShowing(code: string): string {
   const [width, height, bar] = [1280, 720, 4];
   const luma = Buffer.alloc(width * height, 200);
-  const code = modules(ean);
   const left = (width - code.length * bar) / 2;
   for (let y = 270; y < 450; y++)
     for (let x = 0; x < code.length * bar; x++)
@@ -53,7 +43,7 @@ test.use({
     args: [
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
-      `--use-file-for-fake-video-capture=${cameraShowing(EAN)}`,
+      `--use-file-for-fake-video-capture=${cameraShowing(MODULES)}`,
     ],
   },
 });

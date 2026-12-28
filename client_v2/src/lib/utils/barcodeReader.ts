@@ -42,12 +42,12 @@ export function watchBarcodes(video: HTMLVideoElement, onCode: (code: string) =>
 					size,
 					size
 				);
-				const [found] = await read(context.getImageData(0, 0, size, size), {
-					formats: ['EAN13', 'UPCA'],
-					maxNumberOfSymbols: 1
+				// Bambu Lab prints its EANs as Code 128, which may just as well hold something else.
+				const found = await read(context.getImageData(0, 0, size, size), {
+					formats: ['EAN13', 'UPCA', 'Code128']
 				});
 				if (stopped) return;
-				const code = found ? normalizeBarcode(found.text) : null;
+				const code = found.map((f) => normalizeBarcode(f.text)).find((c) => c !== null) ?? null;
 				// The check digit lets one misread in ten through; the same one twice is unlikely.
 				if (code && code === last) onCode(code);
 				last = code;
