@@ -10,15 +10,7 @@
 	import { live } from '$lib/api/live';
 	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
 	import { buildRange, filterRange, type Stock } from '$lib/bambu/range';
-	import {
-		loadWishes,
-		MAX_WISH,
-		parseCount,
-		saveWishes,
-		wishKey,
-		wishRows,
-		withWish
-	} from '$lib/bambu/wishlist';
+	import { loadWishes, MAX_WISH, parseCount, saveWishes, wishRows, withWish } from '$lib/bambu/wishlist';
 	import { libraryHref } from '$lib/library/params';
 	import type { Filament, Spool, Vendor } from '$lib/types';
 	import { weightAuto } from '$lib/utils/format';
@@ -149,7 +141,7 @@
 
 {#snippet wish(key: string, name: string)}
 	{#if wishes[key]}
-		<div class="wish" role="group" aria-label={m['bambu.wishCount']({ name })}>
+		<div class="wish" role="group" aria-label={name}>
 			<button type="button" aria-label={m['bambu.wishLess']()} onclick={() => setWish(key, wishes[key] - 1)}>
 				−
 			</button>
@@ -173,7 +165,12 @@
 			</button>
 		</div>
 	{:else}
-		<button type="button" class="want" onclick={() => setWish(key, 1)}>{m['bambu.want']()}</button>
+		<button
+			type="button"
+			class="want"
+			aria-label={m['bambu.wantName']({ name })}
+			onclick={() => setWish(key, 1)}>{m['bambu.want']()}</button
+		>
 	{/if}
 {/snippet}
 
@@ -235,14 +232,19 @@
 						<tr>
 							<th>{m['bambu.wishMaterial']()}</th>
 							<th>{m['bambu.wishColor']()}</th>
+							<th>{m['bambu.wishPackaging']()}</th>
 							<th class="count">{m['bambu.wishNumber']()}</th>
 						</tr>
 					</thead>
 					<tbody>
-						{#each rows as row (row.key)}
+						{#each rows as row (row.variant.url)}
 							<tr>
 								<td>{row.material}</td>
 								<td>{row.color.name} <span class="code">{row.color.code}</span></td>
+								<td>
+									{packaging(row.variant)}
+									{#if !row.variant.available}<span class="gone">{m['bambu.soldOut']()}</span>{/if}
+								</td>
 								<td class="count">{row.count}</td>
 							</tr>
 						{/each}
@@ -268,15 +270,15 @@
 							<div class="body">
 								<div class="name">{color.line ?? ''} {color.name} <span class="code">{color.code}</span></div>
 								{@render stockLines(stock)}
-								<div class="offers">
-									{#each color.variants as v (v.url)}
+								{#each color.variants as v (v.url)}
+									<div class="offer">
 										<a class:out={!v.available} href={v.url} target="_blank" rel="noreferrer">
-											{packaging(v)}
+											{packaging(v)}<br />
 											{v.available ? price(v) : m['bambu.soldOut']()}
 										</a>
-									{/each}
-								</div>
-								{@render wish(wishKey(product, color), `${color.line ?? product.name} ${color.name}`)}
+										{@render wish(v.url, `${color.line ?? product.name} ${color.name}, ${packaging(v)}`)}
+									</div>
+								{/each}
 							</div>
 						</article>
 					{/each}
@@ -395,6 +397,7 @@
 		border-color: var(--accent);
 	}
 	.body {
+		flex: 1;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
@@ -410,6 +413,7 @@
 		font-size: 11px;
 		color: var(--text-dim);
 	}
+	.gone,
 	.low {
 		font-weight: 600;
 		color: var(--danger);
@@ -424,16 +428,18 @@
 	.locations {
 		font-size: 11.5px;
 	}
-	.offers {
+	.offer {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 10px;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		margin-top: 4px;
 		font-size: 11.5px;
 	}
-	.offers a {
+	.offer a {
 		color: var(--text-2);
 	}
-	.offers a.out {
+	.offer a.out {
 		color: var(--text-dim);
 	}
 	.want,
@@ -447,15 +453,12 @@
 		border-radius: var(--radius);
 	}
 	.want {
-		align-self: flex-start;
-		margin-top: 4px;
 		padding: 0 10px;
 		cursor: pointer;
 	}
 	.wish {
 		display: flex;
 		gap: 4px;
-		margin-top: 4px;
 	}
 	.wish button {
 		width: 34px;

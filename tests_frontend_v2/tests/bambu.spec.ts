@@ -18,14 +18,8 @@ const color = (code: string, name: string, available: boolean) => ({
   external_ids: [`test_pla_${code}`],
   color_hexes: ["00AE42"],
   variants: [
-    {
-      packaging: "refill",
-      weight: 1000,
-      price: 16.99,
-      currency: "EUR",
-      available,
-      url: `https://store.example/${code}`,
-    },
+    { packaging: "refill", weight: 1000, price: 16.99, currency: "EUR", available, url: `https://store.example/${code}r` },
+    { packaging: "spool", weight: 1000, price: 19.99, currency: "EUR", available, url: `https://store.example/${code}s` },
   ],
 });
 
@@ -171,13 +165,17 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   await expect(green).toBeVisible();
   await expect(create).toHaveCount(0);
 
-  await green.getByRole("button", { name: "Add", exact: true }).click();
-  const count = green.getByRole("textbox");
+  await green.getByRole("button", { name: /^Add .*Refill/ }).click();
+  const count = green.getByRole("textbox").first();
   await expect(count).toHaveValue("1");
   await green.getByRole("button", { name: "One more" }).click();
   await expect(count).toHaveValue("2");
 
-  await red.getByRole("button", { name: "Add", exact: true }).click();
+  // Refill and spool are counted apart.
+  await green.getByRole("button", { name: /^Add .*With spool/ }).click();
+  await expect(green.getByRole("textbox")).toHaveCount(2);
+
+  await red.getByRole("button", { name: /^Add .*Refill/ }).click();
   // Emptying the field to type another number must not take it away.
   await red.getByRole("textbox").fill("");
   await expect(red.getByRole("textbox")).toHaveValue("");
@@ -188,19 +186,23 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   await expect(red).toHaveCount(0);
   await create.click();
   const rows = page.locator(".list tbody tr");
-  await expect(rows).toHaveText([/PLA Basic\s*Test Green 99001\s*2/, /PLA Basic\s*Test Red 99002\s*12/]);
+  await expect(rows).toHaveText([
+    /PLA Basic\s*Test Green 99001\s*Refill\s*2/,
+    /PLA Basic\s*Test Green 99001\s*With spool\s*1/,
+    /PLA Basic\s*Test Red 99002\s*Refill\s*sold out\s*12/,
+  ]);
 
   await page.reload();
   await expect(count).toHaveValue("2");
-  await expect(create).toHaveText("Create list (14)");
+  await expect(create).toHaveText("Create list (15)");
 
   // One less than one, or an empty field, is "no thanks".
-  await green.getByRole("button", { name: "One less" }).click();
-  await green.getByRole("button", { name: "One less" }).click();
-  await expect(count).toHaveCount(0);
+  await green.getByRole("button", { name: "One less" }).first().click();
+  await green.getByRole("button", { name: "One less" }).first().click();
+  await expect(green.getByRole("textbox")).toHaveCount(1);
 
   await page.getByRole("button", { name: "Reset" }).click();
   await expect(page.locator(".wish, .list, .wishbar")).toHaveCount(0);
   await page.reload();
-  await expect(red.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+  await expect(red.getByRole("button", { name: /^Add .*Refill/ })).toBeVisible();
 });

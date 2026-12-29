@@ -77,6 +77,8 @@
     "bambu.unlisted": "Nicht mehr im Shop",
     "bambu.unlistedHint": "Deine Bambu-Filamente, die der Shop nicht führt oder die nicht zugeordnet werden konnten",
     "bambu.want": "Add",
+    "bambu.wantName": "Add {{name}}",
+    "bambu.wishPackaging": "Verpackung",
     "bambu.wishCount": "Anzahl {{name}}",
     "bambu.wishLess": "Eine weniger",
     "bambu.wishMore": "Eine mehr",
