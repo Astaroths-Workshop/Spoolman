@@ -157,6 +157,47 @@ test("a barcode is learned once and then finds its filament and location", async
   }
 });
 
+test("a barcode can be linked without adding a spool", async ({ page, request }) => {
+  const name = unique("LinkFilament");
+  const response = await request.post(`${API_BASE}/filament`, {
+    data: { name, material: "PLA", weight: 1000, density: 1.24, diameter: 1.75 },
+  });
+  const url = `${API_BASE}/filament/${(await response.json()).id}`;
+  const link = async () => {
+    const { article_number, extra } = await (await request.get(url)).json();
+    return [article_number, extra.barcode_locations && JSON.parse(JSON.parse(extra.barcode_locations))[EAN]];
+  };
+
+  try {
+    await openApp(page);
+    const dialog = page.getByRole("dialog");
+    const scan = () => onlyVisible(page.getByRole("button", { name: "QR Code Scanner" })).click();
+    const linkTo = async (location: string) => {
+      await dialog.getByPlaceholder(/Shelf A/).fill(location);
+      await dialog.getByRole("button", { name: "Only link the barcode" }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+
+    await scan();
+    await dialog.getByPlaceholder(/Search your catalog/).fill(name, { timeout: 15_000 });
+    await dialog.getByRole("button", { name }).click();
+    await linkTo("Refills");
+    expect(await link()).toEqual([EAN, "Refills"]);
+
+    // Done again it replaces the location, and an empty one removes it.
+    for (const [before, after] of [["Refills", "Spools"], ["Spools", ""]]) {
+      await scan();
+      await expect(dialog.getByPlaceholder(/Shelf A/)).toHaveValue(before, { timeout: 15_000 });
+      await linkTo(after);
+      expect(await link()).toEqual([EAN, after || undefined]);
+    }
+    expect(await (await request.get(`${API_BASE}/spool?filament.id=${url.split("/").pop()}`)).json()).toEqual([]);
+  } finally {
+    await request.delete(url);
+    await request.delete(`${API_BASE}/field/filament/barcode_locations`);
+  }
+});
+
 test("a scanned box moves to a tapped or scanned shelf", async ({ page, request }) => {
   const post = async (path: string, data: object): Promise<number> => {
     const response = await request.post(`${API_BASE}/${path}`, { data });

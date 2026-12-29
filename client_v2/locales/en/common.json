@@ -694,6 +694,10 @@
     "barcode.locations": "Barcode locations",
     "barcode.location": "Location of {{code}}",
     "barcode.locationHelp": "New spools with this barcode get this location. The same on every device.",
-    "barcode.linked": "This barcode belongs to “{{location}}”. To change that for good, edit the filament.",
-    "barcode.willLink": "This location will be linked to the barcode."
+    "barcode.linked": "This barcode belongs to “{{location}}”. Another location only applies to these spools.",
+    "barcode.willLink": "This location will be linked to the barcode.",
+    "barcode.linkOnly": "Only link the barcode",
+    "barcode.linkOnlyHint": "Saves the filament and location for this barcode without adding a spool.",
+    "barcode.linkDone": "Barcode linked",
+    "barcode.linkFailed": "The barcode could not be linked."
 }
