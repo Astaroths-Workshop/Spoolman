@@ -2,6 +2,7 @@
 	/* eslint-disable svelte/no-navigation-without-resolve --
 	   Internal hrefs come from libraryHref(), which already applies the deploy base path;
 	   the others point at the store. */
+	import Button from '$components/Button.svelte';
 	import Swatch from '$components/Swatch.svelte';
 	import Toggle from '$components/Toggle.svelte';
 	import { getStoreCatalog, type StoreCatalog, type StoreVariant } from '$lib/api/bambuStore';
@@ -9,11 +10,13 @@
 	import { live } from '$lib/api/live';
 	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
 	import { buildRange, filterRange, type Stock } from '$lib/bambu/range';
+	import { loadWishes, MAX_WISH, parseCount, saveWishes, wishRows, withWish } from '$lib/bambu/wishlist';
 	import { libraryHref } from '$lib/library/params';
 	import type { Filament, Spool, Vendor } from '$lib/types';
 	import { weightAuto } from '$lib/utils/format';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import * as m from '$lib/paraglide/messages';
+	import { tick } from 'svelte';
 
 	let catalog = $state.raw<StoreCatalog>();
 	let filaments = $state.raw<Filament[]>([]);
@@ -25,6 +28,41 @@
 	let onlyOwned = $state(false);
 	let onlyAvailable = $state(false);
 	let onlyLow = $state(false);
+
+	let wishes = $state.raw(loadWishes());
+	// The field being typed in may be empty for a moment; it only counts once it is left.
+	let emptyKey = $state('');
+	let listShown = $state(false);
+	let list = $state<HTMLElement>();
+
+	function setWish(key: string, count: number) {
+		wishes = withWish(wishes, key, count);
+		saveWishes(wishes);
+	}
+
+	function typeWish(key: string, input: HTMLInputElement) {
+		const count = parseCount(input.value);
+		emptyKey = count ? '' : key;
+		if (count) setWish(key, count);
+		input.value = count ? String(count) : '';
+	}
+
+	function leaveWish(key: string) {
+		if (emptyKey === key) setWish(key, 0);
+		emptyKey = '';
+	}
+
+	async function showList() {
+		listShown = true;
+		await tick();
+		list?.scrollIntoView({ block: 'center' });
+	}
+
+	function resetWishes() {
+		wishes = {};
+		saveWishes(wishes);
+		listShown = false;
+	}
 
 	async function loadStock(signal: AbortSignal) {
 		const [f, s, v] = await Promise.all([
@@ -65,6 +103,8 @@
 	let range = $derived(catalog && buildRange(catalog, filaments, spools, vendors));
 	let shown = $derived(range && filterRange(range, { search, onlyOwned, onlyAvailable, onlyLow }));
 	let colors = $derived(range?.products.flatMap((p) => p.colors) ?? []);
+	let rows = $derived(range ? wishRows(range, wishes) : []);
+	let wished = $derived(rows.reduce((sum, r) => sum + r.count, 0));
 	// The oldest page decides how current the whole range is.
 	let asOf = $derived(catalog?.products.map((p) => p.fetched).sort()[0]);
 
@@ -99,9 +139,44 @@
 	{/if}
 {/snippet}
 
+{#snippet wish(key: string, name: string)}
+	{#if wishes[key]}
+		<div class="wish" role="group" aria-label={name}>
+			<button type="button" aria-label={m['bambu.wishLess']()} onclick={() => setWish(key, wishes[key] - 1)}>
+				−
+			</button>
+			<input
+				type="text"
+				inputmode="numeric"
+				aria-label={m['bambu.wishCount']({ name })}
+				value={emptyKey === key ? '' : wishes[key]}
+				oninput={(e) => typeWish(key, e.currentTarget)}
+				onfocus={(e) => e.currentTarget.select()}
+				onblur={() => leaveWish(key)}
+				onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+			/>
+			<button
+				type="button"
+				aria-label={m['bambu.wishMore']()}
+				disabled={wishes[key] >= MAX_WISH}
+				onclick={() => setWish(key, wishes[key] + 1)}
+			>
+				+
+			</button>
+		</div>
+	{:else}
+		<button
+			type="button"
+			class="want"
+			aria-label={m['bambu.wantName']({ name })}
+			onclick={() => setWish(key, 1)}>{m['bambu.want']()}</button
+		>
+	{/if}
+{/snippet}
+
 <svelte:head><title>{m['bambu.title']()} | Spoolman</title></svelte:head>
 
-<div class="page">
+<div class="page scroll-y">
 	<div class="head">
 		<h1 class="title">{m['bambu.title']()}</h1>
 		{#if catalog?.enabled}
@@ -149,6 +224,35 @@
 			<p class="notice">{m['bambu.pending']({ count: catalog.pending })}</p>
 		{/if}
 
+		{#if listShown && rows.length > 0}
+			<section class="list" bind:this={list}>
+				<h2>{m['bambu.wishlist']()}</h2>
+				<table>
+					<thead>
+						<tr>
+							<th>{m['bambu.wishMaterial']()}</th>
+							<th>{m['bambu.wishColor']()}</th>
+							<th>{m['bambu.wishPackaging']()}</th>
+							<th class="count">{m['bambu.wishNumber']()}</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each rows as row (row.variant.url)}
+							<tr>
+								<td>{row.material}</td>
+								<td>{row.color.name} <span class="code">{row.color.code}</span></td>
+								<td>
+									{packaging(row.variant)}
+									{#if !row.variant.available}<span class="gone">{m['bambu.soldOut']()}</span>{/if}
+								</td>
+								<td class="count">{row.count}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</section>
+		{/if}
+
 		{#each shown.products as { product, colors } (product.slug)}
 			<section>
 				<h2>
@@ -166,14 +270,15 @@
 							<div class="body">
 								<div class="name">{color.line ?? ''} {color.name} <span class="code">{color.code}</span></div>
 								{@render stockLines(stock)}
-								<div class="offers">
-									{#each color.variants as v (v.url)}
+								{#each color.variants as v (v.url)}
+									<div class="offer">
 										<a class:out={!v.available} href={v.url} target="_blank" rel="noreferrer">
-											{packaging(v)}
+											{packaging(v)}<br />
 											{v.available ? price(v) : m['bambu.soldOut']()}
 										</a>
-									{/each}
-								</div>
+										{@render wish(v.url, `${color.line ?? product.name} ${color.name}, ${packaging(v)}`)}
+									</div>
+								{/each}
 							</div>
 						</article>
 					{/each}
@@ -203,6 +308,12 @@
 		{/if}
 		{#if asOf}
 			<p class="hint">{m['bambu.asOf']({ time: dateTime(asOf) })}</p>
+		{/if}
+		{#if rows.length > 0}
+			<div class="wishbar">
+				<Button variant="primary" onclick={showList}>{m['bambu.makeList']({ count: wished })}</Button>
+				<Button variant="outline" onclick={resetWishes}>{m['bambu.resetList']()}</Button>
+			</div>
 		{/if}
 	{/if}
 </div>
@@ -286,6 +397,7 @@
 		border-color: var(--accent);
 	}
 	.body {
+		flex: 1;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
@@ -301,6 +413,7 @@
 		font-size: 11px;
 		color: var(--text-dim);
 	}
+	.gone,
 	.low {
 		font-weight: 600;
 		color: var(--danger);
@@ -315,17 +428,82 @@
 	.locations {
 		font-size: 11.5px;
 	}
-	.offers {
+	.offer {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 10px;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		margin-top: 4px;
 		font-size: 11.5px;
 	}
-	.offers a {
+	.offer a {
 		color: var(--text-2);
 	}
-	.offers a.out {
+	.offer a.out {
 		color: var(--text-dim);
+	}
+	.want,
+	.wish button,
+	.wish input {
+		height: 30px;
+		font: inherit;
+		color: var(--text);
+		background: var(--input-bg);
+		border: 1px solid var(--border-input);
+		border-radius: var(--radius);
+	}
+	.want {
+		padding: 0 10px;
+		cursor: pointer;
+	}
+	.wish {
+		display: flex;
+		gap: 4px;
+	}
+	.wish button {
+		width: 34px;
+		font-size: 16px;
+		cursor: pointer;
+	}
+	.wish button:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
+	/* 16px keeps iOS from zooming in when the field is tapped. */
+	.wish input {
+		width: 44px;
+		font-size: 16px;
+		text-align: center;
+	}
+	.list table {
+		border-collapse: collapse;
+		font-size: 13px;
+	}
+	.list th,
+	.list td {
+		padding: 6px 18px 6px 0;
+		text-align: left;
+		border-bottom: 1px solid var(--border-soft);
+	}
+	.list th {
+		font-weight: 600;
+		color: var(--text-2);
+	}
+	.list .count {
+		padding-right: 0;
+		text-align: right;
+	}
+	.wishbar {
+		/* Over the page's bottom padding, right down to the footer. */
+		position: sticky;
+		bottom: -40px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin: 16px -22px -40px;
+		padding: 10px 22px;
+		background: var(--surface);
+		border-top: 1px solid var(--border);
 	}
 	a {
 		text-decoration: none;
