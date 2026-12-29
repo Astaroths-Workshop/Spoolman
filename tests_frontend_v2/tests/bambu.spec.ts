@@ -161,3 +161,46 @@ test("a filament is marked for reordering below its own limit", async ({ page, r
     await request.delete(`${API_BASE}/field/filament/reorder_below`);
   }
 });
+
+test("wanted colors become a list and can be reset", async ({ page }) => {
+  await fakeStore(page);
+  await page.goto("/bambu");
+  const green = page.locator(".tile", { hasText: "99001" });
+  const red = page.locator(".tile", { hasText: "99002" });
+  const create = page.getByRole("button", { name: /^Create list/ });
+  await expect(green).toBeVisible();
+  await expect(create).toHaveCount(0);
+
+  await green.getByRole("button", { name: "Add", exact: true }).click();
+  const count = green.getByRole("textbox");
+  await expect(count).toHaveValue("1");
+  await green.getByRole("button", { name: "One more" }).click();
+  await expect(count).toHaveValue("2");
+
+  await red.getByRole("button", { name: "Add", exact: true }).click();
+  // Emptying the field to type another number must not take it away.
+  await red.getByRole("textbox").fill("");
+  await expect(red.getByRole("textbox")).toHaveValue("");
+  await red.getByRole("textbox").fill("12");
+
+  // Filters narrow the tiles, not the list.
+  await page.getByPlaceholder(/Search/).last().fill("Green");
+  await expect(red).toHaveCount(0);
+  await create.click();
+  const rows = page.locator(".list tbody tr");
+  await expect(rows).toHaveText([/PLA Basic\s*Test Green 99001\s*2/, /PLA Basic\s*Test Red 99002\s*12/]);
+
+  await page.reload();
+  await expect(count).toHaveValue("2");
+  await expect(create).toHaveText("Create list (14)");
+
+  // One less than one, or an empty field, is "no thanks".
+  await green.getByRole("button", { name: "One less" }).click();
+  await green.getByRole("button", { name: "One less" }).click();
+  await expect(count).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Reset" }).click();
+  await expect(page.locator(".wish, .list, .wishbar")).toHaveCount(0);
+  await page.reload();
+  await expect(red.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+});
