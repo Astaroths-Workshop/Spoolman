@@ -105,18 +105,36 @@ test("a barcode is learned once and then finds its filament and location", async
 
     // "Scan next" returns to the camera, where the same box is recognized now.
     await dialog.getByRole("button", { name: "Add & scan next" }).click();
+    await expect.poll(async () => (await get(`spool?filament.id=${filament}`)).length).toBe(1);
+    await expect(dialog.getByText("linked to the barcode")).toHaveCount(0);
     await expect(dialog.locator(".chosen")).toContainText(filamentName, { timeout: 15_000 });
     await expect(dialog.getByPlaceholder(/Shelf A/)).toHaveValue("Refills");
+
+    // Its location is on the server, and putting one spool elsewhere doesn't change it.
+    const links = async (id: number) => {
+      const { barcode_locations } = (await get(`filament/${id}`)).extra;
+      return barcode_locations && JSON.parse(JSON.parse(barcode_locations));
+    };
+    await dialog.getByPlaceholder(/Shelf A/).fill("Printer");
     await dialog.getByRole("button", { name: "Add 1 spool" }).click();
     await expect(dialog).toHaveCount(0);
 
     expect((await get(`filament/${filament}`)).article_number).toBe(`SKU-1 ${EAN}`);
     const spools = await get(`spool?filament.id=${filament}`);
-    expect(spools.map((s: { location: string }) => s.location)).toEqual(["Refills", "Refills"]);
+    expect(spools.map((s: { location: string }) => s.location)).toEqual(["Refills", "Printer"]);
+    expect(await links(filament)).toEqual({ [EAN]: "Refills" });
+
+    // It is changed on the filament, which another device then follows.
+    await page.goto(`/?sel=filament:${filament}`);
+    await page.getByRole("combobox", { name: `Location of ${EAN}` }).fill("Shelf 2");
+    await expect.poll(() => links(filament)).toEqual({ [EAN]: "Shelf 2" });
+    await page.evaluate(() => localStorage.clear());
+    await page.goto("/");
 
     // Picking another filament corrects a barcode that was put on the wrong one.
     await onlyVisible(page.getByRole("button", { name: "QR Code Scanner" })).click();
     await expect(dialog.locator(".chosen")).toContainText(filamentName, { timeout: 15_000 });
+    await expect(dialog.getByPlaceholder(/Shelf A/)).toHaveValue("Shelf 2");
     await dialog.getByRole("button", { name: "change", exact: true }).click();
     await dialog.getByPlaceholder(/Search your catalog/).fill("BarcodeOther");
     await dialog.getByRole("button", { name: "BarcodeOther" }).first().click();
@@ -124,6 +142,8 @@ test("a barcode is learned once and then finds its filament and location", async
     await expect(dialog).toHaveCount(0);
     expect((await get(`filament/${filament}`)).article_number).toBe("SKU-1");
     expect((await get(`filament/${other}`)).article_number).toBe(EAN);
+    expect(await links(filament)).toBeUndefined();
+    expect(await links(other)).toEqual({ [EAN]: "Shelf 2" });
 
     expect(foreign).toEqual([]);
   } finally {
@@ -133,6 +153,48 @@ test("a barcode is learned once and then finds its filament and location", async
       await request.delete(`${API_BASE}/filament/${id}`);
     }
     await request.delete(`${API_BASE}/vendor/${vendor}`);
+    await request.delete(`${API_BASE}/field/filament/barcode_locations`);
+  }
+});
+
+test("a barcode can be linked without adding a spool", async ({ page, request }) => {
+  const name = unique("LinkFilament");
+  const response = await request.post(`${API_BASE}/filament`, {
+    data: { name, material: "PLA", weight: 1000, density: 1.24, diameter: 1.75 },
+  });
+  const url = `${API_BASE}/filament/${(await response.json()).id}`;
+  const link = async () => {
+    const { article_number, extra } = await (await request.get(url)).json();
+    return [article_number, extra.barcode_locations && JSON.parse(JSON.parse(extra.barcode_locations))[EAN]];
+  };
+
+  try {
+    await openApp(page);
+    const dialog = page.getByRole("dialog");
+    const scan = () => onlyVisible(page.getByRole("button", { name: "QR Code Scanner" })).click();
+    const linkTo = async (location: string) => {
+      await dialog.getByPlaceholder(/Shelf A/).fill(location);
+      await dialog.getByRole("button", { name: "Only link the barcode" }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+
+    await scan();
+    await dialog.getByPlaceholder(/Search your catalog/).fill(name, { timeout: 15_000 });
+    await dialog.getByRole("button", { name }).click();
+    await linkTo("Refills");
+    expect(await link()).toEqual([EAN, "Refills"]);
+
+    // Done again it replaces the location, and an empty one removes it.
+    for (const [before, after] of [["Refills", "Spools"], ["Spools", ""]]) {
+      await scan();
+      await expect(dialog.getByPlaceholder(/Shelf A/)).toHaveValue(before, { timeout: 15_000 });
+      await linkTo(after);
+      expect(await link()).toEqual([EAN, after || undefined]);
+    }
+    expect(await (await request.get(`${API_BASE}/spool?filament.id=${url.split("/").pop()}`)).json()).toEqual([]);
+  } finally {
+    await request.delete(url);
+    await request.delete(`${API_BASE}/field/filament/barcode_locations`);
   }
 });
 

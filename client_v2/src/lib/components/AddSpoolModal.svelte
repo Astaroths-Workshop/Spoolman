@@ -23,11 +23,12 @@
 	import { parseDecimal } from '$lib/utils/numeric';
 	import {
 		hasBarcode,
-		rememberedLocation,
-		rememberLocation,
+		linkedLocation,
+		withLinkedLocation,
 		withBarcode,
 		withoutBarcode
 	} from '$lib/utils/barcode';
+	import { BARCODE_LOCATIONS_FIELD, defineOwnFields } from '$lib/utils/ownFields';
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import {
 		FILAMENT_ADVANCED_KEYS,
@@ -276,9 +277,19 @@
 		attempted = false;
 	}
 
+	/** Where the scanned barcode belongs, also while it is being moved to another filament. */
+	let linked = $derived.by(() => {
+		if (!barcode) return '';
+		const picked = chosen?.source === 'catalog' ? chosen.filament : undefined;
+		return (
+			linkedLocation(picked, barcode) ||
+			linkedLocation(inventory.filamentById(presetFilamentId ?? ''), barcode)
+		);
+	});
+
 	function resetSpoolForm() {
 		count = '1';
-		location = barcode ? rememberedLocation(barcode) : '';
+		location = linked;
 		lot = '';
 		comment = '';
 		fillMode = 'full';
@@ -337,7 +348,9 @@
 		// advanced block: it's what makes the copy visibly a copy.
 		showAdvanced = true;
 		nf = filamentDraftFrom(f, inventory.vendorById(f.vendorId)?.name ?? '');
+		// Another color has barcodes of its own.
 		filamentExtra = withDefaults('filament', { ...f.extra });
+		delete filamentExtra[BARCODE_LOCATIONS_FIELD];
 		// Not copied from the source's manufacturer: a duplicate keeps that same
 		// manufacturer record, and these values only ever reach a newly created one.
 		vendorExtra = withDefaults('vendor', {});
@@ -365,18 +378,58 @@
 		onclose?.();
 	}
 
-	/** Put the scanned barcode on the filament, and take it off the one it was wrongly on. */
-	async function storeBarcode(code: string, filamentId: string) {
+	/**
+	 * Put the scanned barcode on the filament, and take it off the one it was wrongly on. The first
+	 * location becomes the barcode's own; putting a spool elsewhere later on doesn't change that,
+	 * unless `relink` is set. Returns whether there was room for the barcode.
+	 */
+	async function storeBarcode(code: string, filamentId: string, place: string, relink = false) {
 		if (presetFilamentId && presetFilamentId !== filamentId) {
 			const old = await spoolSource.fetchFilament(presetFilamentId);
-			if (old)
+			if (old) {
+				if (linkedLocation(old, code)) await saveLink(old.id, withLinkedLocation(old, code, ''));
 				await spoolSource.saveFilament(old.id, { articleNumber: withoutBarcode(old.articleNumber, code) });
+			}
 		}
 		const filament = await spoolSource.fetchFilament(filamentId);
-		if (!filament || hasBarcode(filament.articleNumber, code)) return;
-		const articleNumber = withBarcode(filament.articleNumber, code);
-		if (articleNumber === null) toasts.error(m['add.barcodeNoRoom']());
-		else await spoolSource.saveFilament(filamentId, { articleNumber });
+		if (!filament) return false;
+		if (!hasBarcode(filament.articleNumber, code)) {
+			const articleNumber = withBarcode(filament.articleNumber, code);
+			if (articleNumber === null) {
+				toasts.error(m['add.barcodeNoRoom']());
+				return false;
+			}
+			await spoolSource.saveFilament(filamentId, { articleNumber });
+		}
+		const current = linkedLocation(filament, code);
+		if (relink ? place !== current : place && !current)
+			await saveLink(filamentId, withLinkedLocation(filament, code, place));
+		return true;
+	}
+
+	/** Teach the barcode without adding a spool, for boxes that are in the stock already. */
+	async function linkOnly() {
+		if (submitting || !barcode || !chosen) return;
+		submitting = true;
+		try {
+			const filament =
+				chosen.source === 'external' ? await spoolSource.importExternalFilament(chosen.ext) : chosen.filament;
+			if (await storeBarcode(barcode, filament.id, location.trim(), true)) {
+				toasts.success(m['barcode.linkDone']());
+				close();
+			}
+		} catch (e) {
+			console.error('Failed to link a barcode', e);
+			toasts.error(m['barcode.linkFailed']());
+		} finally {
+			submitting = false;
+		}
+	}
+
+	async function saveLink(filamentId: string, value: string | undefined) {
+		const extra = { [BARCODE_LOCATIONS_FIELD]: value ?? null };
+		await defineOwnFields(extra);
+		await spoolSource.saveFilament(filamentId, { extra });
 	}
 
 	async function submit(andAnother = false) {
@@ -440,8 +493,7 @@
 
 			// Before the spools: should it fail, pressing Add again doesn't add them twice.
 			if (barcode) {
-				await storeBarcode(barcode, String(filamentId));
-				rememberLocation(barcode, location.trim());
+				await storeBarcode(barcode, String(filamentId), linked || location.trim());
 			}
 			for (let i = 0; i < n; i++) await spoolSource.createSpool(body);
 			if (andAnother && barcode) {
@@ -834,10 +886,25 @@
 							<!-- Always-on rather than behind the ⓘ used elsewhere: "Location" reads as
 							     metadata until you're told it means the physical shelf, and testers
 							     didn't open a popup to find that out. -->
-							<span class="hint">{m['add.locationHint']()}</span>
+							<span class="hint"
+								>{!barcode
+									? m['add.locationHint']()
+									: linked
+										? m['barcode.linked']({ location: linked })
+										: m['barcode.willLink']()}</span
+							>
 						</label>
 						<label>{m['spool.fields.lotNr']()}<input class="mono" bind:value={lot} placeholder="—" /></label>
 					</div>
+
+					{#if barcode && chosen}
+						<div class="link-only">
+							<Button variant="outline" disabled={submitting} onclick={linkOnly}
+								>{m['barcode.linkOnly']()}</Button
+							>
+							<span class="hint">{m['barcode.linkOnlyHint']()}</span>
+						</div>
+					{/if}
 
 					<div class="form money">
 						<label data-field="spoolWeight" onfocusout={() => touch('spoolWeight')}
@@ -1419,6 +1486,13 @@
 		flex: 1;
 		font-size: 12px;
 		color: var(--text-muted);
+	}
+	.link-only {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 10px;
+		margin: 4px 0 14px;
 	}
 	.actions {
 		display: flex;

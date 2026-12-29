@@ -42,13 +42,9 @@
 	import { live } from '$lib/api/live';
 	import { makeSaver, makeExtraSaver } from '$lib/utils/saver';
 	import { trackSave } from '$lib/utils/autosave';
-	import {
-		DEFAULT_REORDER_BELOW,
-		ensureReorderField,
-		needsReorder,
-		ownReorderBelow,
-		REORDER_FIELD
-	} from '$lib/utils/reorder';
+	import { DEFAULT_REORDER_BELOW, needsReorder, ownReorderBelow } from '$lib/utils/reorder';
+	import { barcodesOf, linkedLocation, withLinkedLocation } from '$lib/utils/barcode';
+	import { BARCODE_LOCATIONS_FIELD, defineOwnFields, REORDER_FIELD } from '$lib/utils/ownFields';
 	import * as m from '$lib/paraglide/messages';
 
 	let { filament }: { filament: Filament } = $props();
@@ -151,7 +147,7 @@
 	const extraSaver = makeExtraSaver(
 		() => filament.id,
 		(id, e) => inventory.patchFilament(id, { extra: e }),
-		(id, p) => trackSave(spoolSource.saveFilament(id, { extra: p })),
+		(id, p) => trackSave(defineOwnFields(p).then(() => spoolSource.saveFilament(id, { extra: p }))),
 		() => filament.extra
 	);
 	$effect(() => () => extraSaver.flush());
@@ -162,19 +158,19 @@
 			[filament]
 		)
 	);
-	async function setReorderBelow(grams?: number) {
-		const id = filament.id;
-		try {
-			await ensureReorderField();
-		} catch (e) {
-			console.error('Failed to define the reorder field', e);
-			toasts.error(m['reorder.failed']());
-			return;
-		}
-		// The first limit ever has to wait for the field; don't put it on another filament then.
-		if (filament.id !== id) return;
+	function setReorderBelow(grams?: number) {
 		extraSaver.change(REORDER_FIELD, grams === undefined ? undefined : String(Math.round(grams)));
 	}
+
+	let barcodes = $derived(barcodesOf(filament.articleNumber));
+	let locations = $state.raw<string[]>([]);
+	$effect(() => {
+		if (barcodes.length === 0) return;
+		spoolSource
+			.locationChoices()
+			.then((list) => (locations = list))
+			.catch((e) => console.error('Failed to load locations', e));
+	});
 
 	// --- delete -------------------------------------------------------------
 
@@ -492,6 +488,18 @@
 						oninput={(v) => set({ articleNumber: v })}
 					/>
 				</Field>
+				{#each barcodes as code (code)}
+					<Field label={m['barcode.location']({ code })} help={m['barcode.locationHelp']()}>
+						<Combobox
+							value={linkedLocation(filament, code)}
+							placeholder="—"
+							options={locations}
+							underline
+							oninput={(v) =>
+								extraSaver.change(BARCODE_LOCATIONS_FIELD, withLinkedLocation(filament, code, v))}
+						/>
+					</Field>
+				{/each}
 				{#if filament.externalId}
 					<Field label={m['filament.fields.externalId']()} mono>{filament.externalId}</Field>
 				{/if}

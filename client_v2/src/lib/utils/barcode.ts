@@ -1,4 +1,5 @@
 import type { Filament } from '$lib/types';
+import { BARCODE_LOCATIONS_FIELD } from './ownFields';
 
 // The barcode on a filament's box (EAN/UPC, or Amazon's own label), kept in the filament's article number. A color
 // sold in several packagings has one barcode for each, so the field may hold several, separated by
@@ -49,28 +50,37 @@ export function filamentWithBarcode(filaments: Filament[], code: string): Filame
 	return filaments.find((f) => hasBarcode(f.articleNumber, code));
 }
 
-// Where spools with this barcode were put last. Refills and spools of one color differ only in
-// their barcode, so this is what files them in the right place. Per browser: a mere convenience.
+// Refills and spools of one color differ only in their barcode, so the location a barcode belongs to
+// is what files them in the right place. Kept on the filament, and thus the same on every device.
 
-const LOCATIONS_KEY = 'spoolman-v2-barcode-locations';
+/** The barcodes in an article number, without whatever else is in there. */
+export function barcodesOf(articleNumber: string | undefined): string[] {
+	const codes = parts(articleNumber).map(normalizeBarcode);
+	return [...new Set(codes.filter((c) => c !== null))];
+}
 
-function readLocations(): Record<string, string> {
+function linkedLocations(filament: Filament): Record<string, string> {
 	try {
-		const stored: unknown = JSON.parse(localStorage.getItem(LOCATIONS_KEY) ?? '{}');
+		// A text field, whose value is JSON in itself.
+		const stored: unknown = JSON.parse(JSON.parse(filament.extra[BARCODE_LOCATIONS_FIELD] ?? '"{}"'));
 		return stored && typeof stored === 'object' ? (stored as Record<string, string>) : {};
 	} catch {
 		return {};
 	}
 }
 
-export function rememberedLocation(code: string): string {
-	return readLocations()[code] ?? '';
+/** The location this barcode belongs to, or '' if none was set. */
+export function linkedLocation(filament: Filament | undefined, code: string): string {
+	return (filament && linkedLocations(filament)[code]) || '';
 }
 
-export function rememberLocation(code: string, location: string) {
-	try {
-		localStorage.setItem(LOCATIONS_KEY, JSON.stringify({ ...readLocations(), [code]: location }));
-	} catch {
-		/* storage disabled: the location is simply asked for again */
-	}
+/**
+ * The extra field's value once the barcode belongs to that location, '' being none. Undefined if
+ * that leaves nothing to keep. Barcodes the filament no longer has are dropped.
+ */
+export function withLinkedLocation(filament: Filament, code: string, location: string): string | undefined {
+	const known = [...barcodesOf(filament.articleNumber), code];
+	const links = Object.entries({ ...linkedLocations(filament), [code]: location.trim() });
+	const kept = links.filter(([c, l]) => l && known.includes(c));
+	return kept.length ? JSON.stringify(JSON.stringify(Object.fromEntries(kept))) : undefined;
 }

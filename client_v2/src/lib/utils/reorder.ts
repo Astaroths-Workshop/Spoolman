@@ -1,12 +1,8 @@
-import { FieldType } from '$lib/api/fields';
-import { fields } from '$lib/stores/fields.svelte';
 import type { Filament } from '$lib/types';
-import * as m from '$lib/paraglide/messages';
+import { REORDER_FIELD } from './ownFields';
 
-// The stock at which a filament should be bought again. It is kept in an ordinary extra field, so
-// that the database stays the one of the original Spoolman and other programs can read it.
+// The stock at which a filament should be bought again.
 
-export const REORDER_FIELD = 'reorder_below';
 /** For filaments without a limit of their own, in grams. */
 export const DEFAULT_REORDER_BELOW = 1000;
 
@@ -23,17 +19,4 @@ export function ownReorderBelow(filament: Filament): number | undefined {
  */
 export function needsReorder(grams: number, filaments: Filament[]): boolean {
 	return filaments.some((f) => grams < (ownReorderBelow(f) ?? DEFAULT_REORDER_BELOW));
-}
-
-/** Define the extra field the first time a limit is set; the server refuses unknown fields. */
-export async function ensureReorderField(): Promise<void> {
-	await fields.load('filament');
-	const defs = fields.get('filament');
-	if (!fields.isLoaded('filament') || defs.some((f) => f.key === REORDER_FIELD)) return;
-	await fields.save('filament', REORDER_FIELD, {
-		name: m['reorder.below'](),
-		order: Math.max(-1, ...defs.map((f) => f.order)) + 1,
-		unit: 'g',
-		field_type: FieldType.integer
-	});
 }
