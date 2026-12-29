@@ -676,7 +676,6 @@
     "reorder.below": "Nachbestellen unter",
     "reorder.help": "Liegt der Bestand aller Spulen zusammen darunter, wird das Filament zum Nachbestellen markiert. Leer = 1000 g, 0 = nie.",
     "reorder.badge": "nachbestellen",
-    "reorder.failed": "Die Nachbestellgrenze konnte nicht gespeichert werden.",
     "bambu.onlyLow": "Nachbestellen",
     "scanner.mode": "Was der Scan tun soll",
     "scanner.modeOpen": "Hinzufügen",
@@ -698,5 +697,10 @@
     "shelves.print": "Drucken",
     "shelves.new": "Weiterer Lagerort",
     "shelves.add": "Hinzufügen",
-    "shelves.error": "Die Lagerorte konnten nicht geladen werden."
+    "shelves.error": "Die Lagerorte konnten nicht geladen werden.",
+    "barcode.locations": "Lagerorte der Barcodes",
+    "barcode.location": "Lagerort zu {{code}}",
+    "barcode.locationHelp": "Neue Rollen mit diesem Barcode bekommen diesen Lagerort. Gilt auf allen Geräten.",
+    "barcode.linked": "Dieser Barcode gehört zu „{{location}}“. Dauerhaft ändern lässt sich das beim Filament.",
+    "barcode.willLink": "Der Lagerort wird fest mit diesem Barcode verknüpft."
 }

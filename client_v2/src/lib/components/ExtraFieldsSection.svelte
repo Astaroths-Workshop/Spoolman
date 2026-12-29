@@ -8,6 +8,7 @@
 	import { extraFieldsHref } from '$lib/settings/params';
 	import type { EntityType } from '$lib/api/fields';
 	import type { Extra } from '$lib/types';
+	import { BARCODE_LOCATIONS_FIELD } from '$lib/utils/ownFields';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 
 	interface Props {
@@ -46,7 +47,10 @@
 	$effect(() => {
 		fields.ensure(entity);
 	});
-	let defs = $derived(fields.get(entity).filter((f) => !omit.includes(f.key)));
+	// The barcodes' locations are not made for reading; the filament's details show them by barcode.
+	let defs = $derived(
+		fields.get(entity).filter((f) => !omit.includes(f.key) && f.key !== BARCODE_LOCATIONS_FIELD)
+	);
 	// An empty list is only worth announcing once we know it IS the answer, rather
 	// than the definitions not having arrived yet.
 	let show = $derived(defs.length > 0 || (manage && fields.isLoaded(entity)));

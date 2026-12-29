@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mapFilament } from '$lib/api/map';
+import { describe, expect, it } from 'vitest';
 import type { Filament } from '$lib/types';
 import {
 	filamentWithBarcode,
 	hasBarcode,
 	normalizeBarcode,
-	rememberedLocation,
-	rememberLocation,
+	linkedLocation,
+	withLinkedLocation,
+	barcodesOf,
 	withBarcode,
 	withoutBarcode
 } from './barcode';
@@ -59,20 +61,35 @@ describe('barcodes in the article number', () => {
 	});
 });
 
-describe('remembered location', () => {
-	afterEach(() => vi.unstubAllGlobals());
+describe('location of a barcode', () => {
+	const other = '0' + UPC;
+	const filament = (articleNumber: string, value?: string) =>
+		mapFilament({ id: 1, article_number: articleNumber, extra: value ? { barcode_locations: value } : {} });
 
-	it('is kept per code and survives broken storage', () => {
-		const store = new Map<string, string>();
-		vi.stubGlobal('localStorage', {
-			getItem: (k: string) => store.get(k) ?? null,
-			setItem: (k: string, v: string) => store.set(k, v)
-		});
-		rememberLocation(EAN, 'Refills');
-		rememberLocation('0' + UPC, 'Spools');
-		expect(rememberedLocation(EAN)).toBe('Refills');
-		expect(rememberedLocation('96385074')).toBe('');
-		for (const key of store.keys()) store.set(key, '{broken');
-		expect(rememberedLocation(EAN)).toBe('');
+	it('finds the barcodes in an article number', () => {
+		expect(barcodesOf(`SKU-1 ${EAN} ${UPC}, ${EAN}`)).toEqual([EAN, other]);
+		expect(barcodesOf(undefined)).toEqual([]);
+	});
+
+	it('is kept per code', () => {
+		const both = `${EAN} ${other}`;
+		const one = withLinkedLocation(filament(both), EAN, ' Refills ');
+		const two = withLinkedLocation(filament(both, one), other, 'Spools');
+		expect(linkedLocation(filament(both, two), EAN)).toBe('Refills');
+		expect(linkedLocation(filament(both, two), other)).toBe('Spools');
+		expect(linkedLocation(filament(both, one), other)).toBe('');
+		expect(linkedLocation(undefined, EAN)).toBe('');
+	});
+
+	it('goes away with an empty location or the barcode itself', () => {
+		const one = withLinkedLocation(filament(EAN), EAN, 'Refills');
+		expect(withLinkedLocation(filament(EAN, one), EAN, '')).toBeUndefined();
+		const moved = withLinkedLocation(filament(other, one), other, 'Spools');
+		expect(linkedLocation(filament(other, moved), EAN)).toBe('');
+	});
+
+	it('survives a broken value', () => {
+		for (const value of ['{broken', '"{broken"', 'null', '"null"', '3'])
+			expect(linkedLocation(filament(EAN, value), EAN)).toBe('');
 	});
 });

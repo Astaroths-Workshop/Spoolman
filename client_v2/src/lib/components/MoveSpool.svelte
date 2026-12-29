@@ -4,7 +4,7 @@
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { inventory } from '$lib/stores/inventory.svelte';
 	import type { Filament, Spool } from '$lib/types';
-	import { rememberedLocation } from '$lib/utils/barcode';
+	import { linkedLocation } from '$lib/utils/barcode';
 	import { weightAuto } from '$lib/utils/format';
 	import { filamentLabel } from '$lib/utils/library';
 	import { moveSources, parseLocationCode, type MoveSource } from '$lib/utils/move';
@@ -100,7 +100,7 @@
 			return;
 		}
 		// Refills and spools of one color differ in their barcode and usually in their shelf.
-		const usual = isBarcode ? rememberedLocation(code) : '';
+		const usual = isBarcode ? linkedLocation(filament, code) : '';
 		held = { code, filament, sources };
 		from = sources.some((s) => s.location === usual) ? usual : sources[0].location;
 	}

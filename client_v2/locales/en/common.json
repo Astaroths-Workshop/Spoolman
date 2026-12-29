@@ -669,7 +669,6 @@
     "reorder.below": "Reorder below",
     "reorder.help": "Once all spools together hold less than this, the filament is marked for reordering. Empty = 1000 g, 0 = never.",
     "reorder.badge": "reorder",
-    "reorder.failed": "The reorder limit could not be saved.",
     "bambu.onlyLow": "To reorder",
     "scanner.mode": "What a scan does",
     "scanner.modeOpen": "Add",
@@ -691,5 +690,10 @@
     "shelves.print": "Print",
     "shelves.new": "Another location",
     "shelves.add": "Add",
-    "shelves.error": "The locations could not be loaded."
+    "shelves.error": "The locations could not be loaded.",
+    "barcode.locations": "Barcode locations",
+    "barcode.location": "Location of {{code}}",
+    "barcode.locationHelp": "New spools with this barcode get this location. The same on every device.",
+    "barcode.linked": "This barcode belongs to “{{location}}”. To change that for good, edit the filament.",
+    "barcode.willLink": "This location will be linked to the barcode."
 }
