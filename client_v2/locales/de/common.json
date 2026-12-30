@@ -88,6 +88,7 @@
     "bambu.wishNumber": "Anzahl",
     "bambu.makeList": "Liste erstellen ({{count}})",
     "bambu.resetList": "Zurücksetzen",
+    "bambu.wishFailed": "Die Wunschliste konnte nicht gespeichert werden.",
     "bambu.toStore": "Im Shop öffnen ({{count}})",
     "bambu.notInStore": "Nicht dabei: {{count}}, weil ausverkauft oder vom Shop noch nicht neu gelesen.",
     "bambu.cartHelp": "Lesezeichen für den Warenkorb einrichten",

@@ -7,7 +7,7 @@ import { getJson } from './http';
 // messages are `{type, resource, date, payload}` where payload is the full API
 // entity (see spoolman/api/v1/models.py Event).
 
-export type Resource = 'spool' | 'filament' | 'vendor';
+export type Resource = 'spool' | 'filament' | 'vendor' | `setting/${string}`;
 export type LiveEventType = 'added' | 'updated' | 'deleted';
 
 export interface LiveEvent {
