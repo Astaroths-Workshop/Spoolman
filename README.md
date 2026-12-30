@@ -1,3 +1,13 @@
+> [!NOTE]
+> **This is an unofficial personal fork of [Donkie/Spoolman](https://github.com/Donkie/Spoolman).** For general use, please use the original. Everything below this note is its README.
+>
+> Added here:
+> - Page with the Bambu Lab store's range, own stock, wish list and cart transfer
+> - Adding spools by the barcode on their box
+> - Reorder limit per filament and moving spools by scan
+>
+> Built for one household, without support. Please don't report problems with this fork to the original project.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/Donkie/Spoolman/assets/2332094/4e6e80ac-c7be-4ad2-9a33-dedc1b5ba30e">
   <source media="(prefers-color-scheme: light)" srcset="https://github.com/Donkie/Spoolman/assets/2332094/3c120b3a-1422-42f6-a16b-8d5a07c33000">
