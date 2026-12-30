@@ -183,6 +183,11 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   // Refill and spool are counted apart.
   await green.getByRole("button", { name: /^Add .*With spool/ }).click();
   await expect(green.getByRole("textbox")).toHaveCount(2);
+  // Marked as wanted, which is not the same as being in stock.
+  await expect(green.locator(".badge")).toHaveText("Wish list: 3");
+  await expect(green).toHaveClass(/wanted/);
+  await expect(green).not.toHaveClass(/owned/);
+  await expect(red.locator(".badge")).toHaveCount(0);
 
   await red.getByRole("button", { name: /^Add .*Refill/ }).click();
   // Emptying the field to type another number must not take it away.
@@ -211,7 +216,7 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   await expect(green.getByRole("textbox")).toHaveCount(1);
 
   await page.getByRole("button", { name: "Reset" }).click();
-  await expect(page.locator(".wish, .list, .wishbar")).toHaveCount(0);
+  await expect(page.locator(".wish, .badge, .list, .wishbar")).toHaveCount(0);
   await page.reload();
   await expect(red.getByRole("button", { name: /^Add .*Refill/ })).toBeVisible();
 });

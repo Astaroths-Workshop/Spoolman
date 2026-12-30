@@ -296,13 +296,17 @@
 				</h2>
 				<div class="grid">
 					{#each colors as { color, stock } (color.code)}
-						<article class="tile" class:owned={stock.spools > 0}>
+						{@const wanted = color.variants.reduce((sum, v) => sum + (wishes[v.url] ?? 0), 0)}
+						<article class="tile" class:owned={stock.spools > 0} class:wanted={wanted > 0}>
 							<Swatch
 								colors={color.color_hexes.map((h) => '#' + h)}
 								direction={color.multi_color_direction}
 								size={34}
 							/>
 							<div class="body">
+								{#if wanted > 0}
+									<div class="badge">{m['bambu.wishlist']()}: {wanted}</div>
+								{/if}
 								<div class="name">{color.line ?? ''} {color.name} <span class="code">{color.code}</span></div>
 								{@render stockLines(stock)}
 								{#each color.variants as v (v.url)}
@@ -431,6 +435,22 @@
 		background: var(--surface-raised);
 		border-color: var(--accent);
 	}
+	/* The border says "in stock", the tint "on the wish list", so a tile can say both. */
+	.tile.wanted {
+		background-image: linear-gradient(var(--wish-wash), var(--wish-wash));
+	}
+	.tile.wanted:not(.owned) {
+		border: 1px dashed var(--wish);
+	}
+	.badge {
+		align-self: flex-start;
+		padding: 1px 7px;
+		font-size: 11px;
+		font-weight: 600;
+		color: #fff;
+		background: var(--wish-fill);
+		border-radius: var(--radius-sm);
+	}
 	.body {
 		flex: 1;
 		min-width: 0;
@@ -503,6 +523,10 @@
 	.wish button:disabled {
 		cursor: default;
 		opacity: 0.5;
+	}
+	.wish button,
+	.wish input {
+		border-color: var(--wish);
 	}
 	/* 16px keeps iOS from zooming in when the field is tapped. */
 	.wish input {

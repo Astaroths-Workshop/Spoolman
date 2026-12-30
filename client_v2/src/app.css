@@ -68,6 +68,10 @@
 	--danger: #c4503a;
 	--danger-soft: #d98a7a;
 	--danger-wash: rgba(196, 80, 58, 0.14);
+	/* On the wish list: a hue of its own, as the accent already means "in stock". */
+	--wish: #4f93c4;
+	--wish-fill: #2f6f9f;
+	--wish-wash: rgba(79, 147, 196, 0.2);
 	--success: #6bb26b;
 	--success-border: #3f6b3f;
 	--unused-bg: #33302c;
@@ -152,6 +156,9 @@
 	--danger: #b7402c;
 	--danger-soft: #a8462f;
 	--danger-wash: rgba(183, 64, 44, 0.1);
+	--wish: #2f6f9f;
+	--wish-fill: #2f6f9f;
+	--wish-wash: rgba(47, 111, 159, 0.16);
 	--success: #3d7a3d;
 	--success-border: #a9c9a9;
 	--unused-bg: #f1e9df;
