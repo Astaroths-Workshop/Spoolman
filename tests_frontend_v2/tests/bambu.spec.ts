@@ -38,6 +38,14 @@ const catalog = {
   ],
 };
 
+const wishlist = `${API_BASE}/setting/bambu_wishlist`;
+
+// The list is on the server, so it would show up in the next test.
+test.afterEach(async ({ request }) => {
+  const headers = { "content-type": "application/json" };
+  expect((await request.post(wishlist, { headers, data: '"{}"' })).ok()).toBeTruthy();
+});
+
 async function fakeStore(page: Page): Promise<void> {
   await page.route("**/api/v1/bambu-store", (route) => route.fulfill({ json: catalog }));
   await page.route("**/api/v1/info", async (route) => {
@@ -262,4 +270,53 @@ test("the bookmark puts the list into the store's cart", async ({ page, context 
   await store.evaluate((text) => void (0, eval)(text), code);
   await expect.poll(() => messages.length).toBe(2);
   expect(messages[1]).toContain("No wish list found");
+});
+
+test("the wish list is the same on every device and keeps what both add", async ({ page, browser, request }) => {
+  const stored = async () => JSON.parse((await (await request.get(wishlist)).json()).value);
+  const refill = (code: string) => `https://store.example/p?id=${code}1`;
+  // Kept by an earlier version in this browser only.
+  await page.addInitScript((url) => {
+    if (sessionStorage.moved) return;
+    sessionStorage.moved = "1";
+    localStorage.setItem("spoolman.bambuWishlist", JSON.stringify({ [url]: 3 }));
+  }, refill("99001"));
+  await fakeStore(page);
+  await page.goto("/bambu");
+  await expect.poll(stored).toEqual({ [refill("99001")]: 3 });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("spoolman.bambuWishlist"))).toBeNull();
+
+  const context = await browser.newContext();
+  try {
+    const phone = await context.newPage();
+    await fakeStore(phone);
+    await phone.goto("/bambu");
+    const count = (on: Page, code: string) => on.locator(".tile", { hasText: code }).getByRole("textbox").first();
+    await expect(count(phone, "99001")).toHaveValue("3");
+
+    // Seen at once on the other device, and its own change doesn't undo it.
+    await phone.locator(".tile", { hasText: "99002" }).getByRole("button", { name: /^Add .*Refill/ }).click();
+    await expect(count(page, "99002")).toHaveValue("1");
+    const more = page.locator(".tile", { hasText: "99001" }).getByRole("button", { name: "One more" });
+    for (let i = 0; i < 5; i++) await more.click();
+    await expect.poll(stored).toEqual({ [refill("99001")]: 8, [refill("99002")]: 1 });
+    await expect(count(phone, "99001")).toHaveValue("8");
+
+    await phone.getByRole("button", { name: "Reset" }).click();
+    await expect(page.locator(".wish")).toHaveCount(0);
+    expect(await stored()).toEqual({});
+    await page.reload();
+    await expect(page.locator(".tile")).toHaveCount(2);
+    await expect(page.locator(".wish")).toHaveCount(0);
+
+    // Not saved means not shown as if it were.
+    await page.route("**/setting/bambu_wishlist", (route) =>
+      route.request().method() === "POST" ? route.abort() : route.continue()
+    );
+    await page.locator(".tile", { hasText: "99001" }).getByRole("button", { name: /^Add .*Refill/ }).click();
+    await expect(page.getByText("Could not save the wish list.")).toBeVisible();
+    await expect(page.locator(".wish")).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 });

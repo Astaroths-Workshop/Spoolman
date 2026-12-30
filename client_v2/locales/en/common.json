@@ -672,6 +672,7 @@
     "bambu.wishNumber": "Count",
     "bambu.makeList": "Create list ({{count}})",
     "bambu.resetList": "Reset",
+    "bambu.wishFailed": "Could not save the wish list.",
     "bambu.toStore": "Open in store ({{count}})",
     "bambu.notInStore": "Left out: {{count}}, sold out or not read from the store again yet.",
     "bambu.cartHelp": "Set up the cart bookmark",

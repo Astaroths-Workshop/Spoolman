@@ -11,8 +11,9 @@
 	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
 	import { buildRange, filterRange, type Stock } from '$lib/bambu/range';
 	import { cartBookmark, cartLink, cartRows } from '$lib/bambu/cart';
-	import { loadWishes, MAX_WISH, parseCount, saveWishes, wishRows, withWish } from '$lib/bambu/wishlist';
+	import { MAX_WISH, parseCount, wishRows } from '$lib/bambu/wishlist';
 	import { libraryHref } from '$lib/library/params';
+	import { wishlist } from '$lib/stores/wishlist.svelte';
 	import type { Filament, Spool, Vendor } from '$lib/types';
 	import { weightAuto } from '$lib/utils/format';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -30,7 +31,7 @@
 	let onlyAvailable = $state(false);
 	let onlyLow = $state(false);
 
-	let wishes = $state.raw(loadWishes());
+	let wishes = $derived(wishlist.items);
 	// The field being typed in may be empty for a moment; it only counts once it is left.
 	let emptyKey = $state('');
 	let listShown = $state(false);
@@ -48,8 +49,7 @@
 	}
 
 	function setWish(key: string, count: number) {
-		wishes = withWish(wishes, key, count);
-		saveWishes(wishes);
+		wishlist.set(key, count);
 	}
 
 	function typeWish(key: string, input: HTMLInputElement) {
@@ -71,8 +71,7 @@
 	}
 
 	function resetWishes() {
-		wishes = {};
-		saveWishes(wishes);
+		wishlist.clear();
 		listShown = false;
 	}
 
@@ -97,6 +96,7 @@
 		Promise.all([getStoreCatalog(ac.signal), loadStock(ac.signal)])
 			.then(([c]) => (catalog = c))
 			.catch(onError);
+		const unfollow = wishlist.follow(onError);
 
 		// Adding several spools sends one event each, so wait for the burst to end.
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,6 +107,7 @@
 		const stops = (['spool', 'filament', 'vendor'] as const).map((r) => live.subscribe(r, {}, reload));
 		return () => {
 			ac.abort();
+			unfollow();
 			clearTimeout(timer);
 			for (const stop of stops) stop();
 		};

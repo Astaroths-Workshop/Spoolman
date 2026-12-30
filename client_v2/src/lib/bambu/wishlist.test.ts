@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Range } from './range';
-import { parseCount, wishRows, withWish } from './wishlist';
+import { parseCount, parseWishes, wishRows, withWish } from './wishlist';
 
 const color = (code: string, name: string, line?: string) => ({
 	code,
@@ -27,6 +27,13 @@ describe('parseCount', () => {
 		['2 x', 2],
 		['500', 99]
 	])('%j is %i', (text, count) => expect(parseCount(text)).toBe(count));
+});
+
+describe('parseWishes', () => {
+	it('keeps nothing but counts', () => {
+		expect(parseWishes({ a: 2, b: 0, c: 100, d: '3', e: 1.5 })).toEqual({ a: 2 });
+		expect(parseWishes(null)).toEqual({});
+	});
 });
 
 describe('withWish', () => {
