@@ -7,6 +7,7 @@ import type { Range } from './range';
 export type Wishes = Record<string, number>;
 
 export interface WishRow {
+	productId?: string;
 	material: string;
 	color: StoreColor;
 	variant: StoreVariant;
@@ -35,6 +36,7 @@ export function wishRows(range: Range, wishes: Wishes): WishRow[] {
 				.filter((v) => wishes[v.url])
 				// "TPU 85A / TPU 90A" is one page; the line says which of them this color is.
 				.map((v) => ({
+					productId: product.product_id,
 					material: color.line ?? product.name,
 					color,
 					variant: v,

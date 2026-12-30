@@ -21,6 +21,7 @@ def variant(name: str, *, sku: str = "1", price: float = 16.99, stock: str = "In
 
 def page(name: str, variants: list[dict]) -> str:
     group = {"@context": "https://schema.org/", "@type": "ProductGroup", "name": name, "hasVariant": variants}
+    group["productGroupID"] = "77"
     # The page splits its data across several script tags, at arbitrary positions.
     data = '425:T619f,{"x":1}' + json.dumps(group, indent=1) + "426:[]"
     half = len(data) // 2
@@ -62,6 +63,7 @@ def test_product_groups_packagings_by_color():
     )
     product = bambustore.parse_product("pla-basic-filament", html, STORE)
     assert product is not None
+    assert product.product_id == "77"
     assert [(c.code, c.name) for c in product.colors] == [("10101", "Black"), ("35500", "Lime")]
     assert product.colors[1].variants[0].packaging == Packaging.REFILL
     refill, spool = product.colors[0].variants

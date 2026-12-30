@@ -18,8 +18,8 @@ const color = (code: string, name: string, available: boolean) => ({
   external_ids: [`test_pla_${code}`],
   color_hexes: ["00AE42"],
   variants: [
-    { packaging: "refill", weight: 1000, price: 16.99, currency: "EUR", available, url: `https://store.example/${code}r` },
-    { packaging: "spool", weight: 1000, price: 19.99, currency: "EUR", available, url: `https://store.example/${code}s` },
+    { packaging: "refill", weight: 1000, price: 16.99, currency: "EUR", available, url: `https://store.example/p?id=${code}1` },
+    { packaging: "spool", weight: 1000, price: 19.99, currency: "EUR", available, url: `https://store.example/p?id=${code}2` },
   ],
 });
 
@@ -30,6 +30,7 @@ const catalog = {
     {
       slug: "pla-basic-filament",
       name: "PLA Basic",
+      product_id: "77",
       url: "https://store.example/pla-basic",
       fetched: "2027-01-01T12:00:00Z",
       colors: [color("99001", "Test Green", true), color("99002", "Test Red", false)],
@@ -205,4 +206,60 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   await expect(page.locator(".wish, .list, .wishbar")).toHaveCount(0);
   await page.reload();
   await expect(red.getByRole("button", { name: /^Add .*Refill/ })).toBeVisible();
+});
+
+test("the bookmark puts the list into the store's cart", async ({ page, context }) => {
+  // The store's page, reduced to what the bookmark uses: a module with the cart function.
+  await context.route("https://store.example/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<script>
+        window.added = JSON.parse(sessionStorage.added ?? "[]");
+        const add = async (items, gifts, pageType) => {
+          "/mall-order/v1/cart/add";
+          if (items[0].productSkuId === "990012") throw new Error("limit reached");
+          window.added.push([items, gifts, pageType]);
+          sessionStorage.added = JSON.stringify(window.added);
+          return { status: 0 };
+        };
+        const load = () => ({ add });
+        load.m = { 5: '"/mall-order/v1/cart/add"' };
+        window.webpackChunk_N_E = { push: ([, , run]) => run(load) };
+      </script>`,
+    })
+  );
+  await fakeStore(page);
+  await page.goto("/bambu");
+  const green = page.locator(".tile", { hasText: "99001" });
+  await green.getByRole("button", { name: /^Add .*Refill/ }).click();
+  await green.getByRole("button", { name: "One more" }).click();
+  await green.getByRole("button", { name: /^Add .*With spool/ }).click();
+  await page.locator(".tile", { hasText: "99002" }).getByRole("button", { name: /^Add .*Refill/ }).click();
+  await page.getByRole("button", { name: /^Create list/ }).click();
+  await expect(page.locator(".list")).toContainText("Left out: 1");
+
+  await page.getByText("Set up the cart bookmark").click();
+  const href = await page.getByRole("link", { name: "List to Bambu cart" }).getAttribute("href");
+  const code = decodeURIComponent(href!.replace("javascript:", ""));
+  const [store] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByRole("button", { name: "Open in store (3)" }).click(),
+  ]);
+  await store.waitForLoadState();
+  const messages: string[] = [];
+  store.on("dialog", (dialog) => {
+    messages.push(dialog.message());
+    void dialog.accept();
+  });
+  await store.evaluate((text) => void (0, eval)(text), code);
+  await store.waitForURL("https://store.example/cart");
+  expect(await store.evaluate("window.added")).toEqual([
+    [[{ quantity: 2, productSkuId: "990011", productId: "77", subItems: [] }], [], 0],
+  ]);
+  expect(messages).toEqual(["Not put into the cart:\n1 × PLA Basic Test Green: limit reached"]);
+
+  // Without a list, nothing is added and the page stays.
+  await store.evaluate((text) => void (0, eval)(text), code);
+  await expect.poll(() => messages.length).toBe(2);
+  expect(messages[1]).toContain("No wish list found");
 });
