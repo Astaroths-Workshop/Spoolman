@@ -80,6 +80,8 @@ class StoreColor(BaseModel):
 class StoreProduct(BaseModel):
     slug: str = Field(description="Name of the product's store page.", examples=["pla-basic-filament"])
     name: str = Field(description="Product name.", examples=["PLA Basic"])
+    # Missing in data stored before this field existed, until the page is read again.
+    product_id: str | None = Field(None, description="The store's own ID of this product.")
     url: str = Field(description="Store page of this product.")
     fetched: datetime.datetime = Field(description="When this product was last read from the store.")
     colors: list[StoreColor]
@@ -174,6 +176,7 @@ def parse_product(slug: str, html: str, store_url: str) -> StoreProduct | None:
     return StoreProduct(
         slug=slug,
         name=name,
+        product_id=group.get("productGroupID"),
         url=f"{store_url}/products/{slug}",
         fetched=_now(),
         colors=list(colors.values()),

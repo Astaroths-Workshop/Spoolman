@@ -30,6 +30,8 @@ export interface StoreColor {
 export interface StoreProduct {
 	slug: string;
 	name: string;
+	/** Unknown until the server has read the page again after an update. */
+	product_id?: string;
 	url: string;
 	fetched: string;
 	colors: StoreColor[];

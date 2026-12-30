@@ -10,6 +10,7 @@
 	import { live } from '$lib/api/live';
 	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
 	import { buildRange, filterRange, type Stock } from '$lib/bambu/range';
+	import { cartBookmark, cartLink, cartRows } from '$lib/bambu/cart';
 	import { loadWishes, MAX_WISH, parseCount, saveWishes, wishRows, withWish } from '$lib/bambu/wishlist';
 	import { libraryHref } from '$lib/library/params';
 	import type { Filament, Spool, Vendor } from '$lib/types';
@@ -34,6 +35,17 @@
 	let emptyKey = $state('');
 	let listShown = $state(false);
 	let list = $state<HTMLElement>();
+	let copied = $state(false);
+	const bookmark = cartBookmark({
+		empty: m['bambu.cartEmpty'](),
+		changed: m['bambu.cartChanged'](),
+		failed: m['bambu.cartFailed']()
+	});
+
+	async function copyBookmark() {
+		await navigator.clipboard.writeText(bookmark);
+		copied = true;
+	}
 
 	function setWish(key: string, count: number) {
 		wishes = withWish(wishes, key, count);
@@ -104,6 +116,7 @@
 	let shown = $derived(range && filterRange(range, { search, onlyOwned, onlyAvailable, onlyLow }));
 	let colors = $derived(range?.products.flatMap((p) => p.colors) ?? []);
 	let rows = $derived(range ? wishRows(range, wishes) : []);
+	let buyable = $derived(cartRows(rows));
 	let wished = $derived(rows.reduce((sum, r) => sum + r.count, 0));
 	// The oldest page decides how current the whole range is.
 	let asOf = $derived(catalog?.products.map((p) => p.fetched).sort()[0]);
@@ -250,6 +263,27 @@
 						{/each}
 					</tbody>
 				</table>
+				{#if buyable.length > 0}
+					<Button variant="primary" onclick={() => window.open(cartLink(buyable), '_blank', 'noopener')}>
+						{m['bambu.toStore']({ count: buyable.reduce((sum, r) => sum + r.count, 0) })}
+					</Button>
+				{/if}
+				{#if buyable.length < rows.length}
+					<p class="hint">{m['bambu.notInStore']({ count: rows.length - buyable.length })}</p>
+				{/if}
+				<details>
+					<summary>{m['bambu.cartHelp']()}</summary>
+					<p>{m['bambu.cartDrag']()}</p>
+					<!-- Only good for dragging: a click here would run it on the wrong page. -->
+					<Button variant="outline" href={bookmark} onclick={(e) => e.preventDefault()}>
+						{m['bambu.cartBookmark']()}
+					</Button>
+					<p>{m['bambu.cartPhone']()}</p>
+					<Button variant="outline" onclick={copyBookmark}>
+						{copied ? m['bambu.cartCopied']() : m['bambu.cartCopy']()}
+					</Button>
+					<p>{m['bambu.cartUse']()}</p>
+				</details>
 			</section>
 		{/if}
 
@@ -475,7 +509,17 @@
 		font-size: 16px;
 		text-align: center;
 	}
+	.list details {
+		margin-top: 12px;
+		max-width: 560px;
+		font-size: 13px;
+		color: var(--text-2);
+	}
+	.list summary {
+		cursor: pointer;
+	}
 	.list table {
+		margin-bottom: 12px;
 		border-collapse: collapse;
 		font-size: 13px;
 	}
