@@ -67,6 +67,8 @@ register_setting("print_presets", SettingType.ARRAY, json.dumps([]))
 register_setting("label_designs", SettingType.ARRAY, json.dumps([]))
 # What to buy from the Bambu Lab store: a count per store page of a color and packaging.
 register_setting("bambu_wishlist", SettingType.OBJECT, json.dumps({}))
+# What was bought there and is still on its way, counted the same way.
+register_setting("bambu_orders", SettingType.OBJECT, json.dumps({}))
 
 register_setting("extra_fields_vendor", SettingType.ARRAY, json.dumps([]))
 register_setting("extra_fields_filament", SettingType.ARRAY, json.dumps([]))

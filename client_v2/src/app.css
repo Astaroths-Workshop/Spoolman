@@ -72,6 +72,10 @@
 	--wish: #4f93c4;
 	--wish-fill: #2f6f9f;
 	--wish-wash: rgba(79, 147, 196, 0.2);
+	/* Ordered and on its way. */
+	--order: #a488d6;
+	--order-fill: #6f55a8;
+	--order-wash: rgba(164, 136, 214, 0.18);
 	--success: #6bb26b;
 	--success-border: #3f6b3f;
 	--unused-bg: #33302c;
@@ -159,6 +163,9 @@
 	--wish: #2f6f9f;
 	--wish-fill: #2f6f9f;
 	--wish-wash: rgba(47, 111, 159, 0.16);
+	--order: #6f55a8;
+	--order-fill: #6f55a8;
+	--order-wash: rgba(111, 85, 168, 0.14);
 	--success: #3d7a3d;
 	--success-border: #a9c9a9;
 	--unused-bg: #f1e9df;
