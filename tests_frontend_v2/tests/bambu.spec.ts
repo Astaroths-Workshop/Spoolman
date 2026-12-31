@@ -65,6 +65,17 @@ test("the tab is only there when the store is turned on", async ({ page }) => {
   await expect(page.locator(".tile")).toHaveCount(2);
 });
 
+test("the top bar fits next to the additional tab", async ({ page }) => {
+  await fakeStore(page);
+  await page.goto("/bambu");
+  const add = onlyVisible(page.locator("header").getByRole("button", { name: "Add spools" }));
+  for (const width of [1280, 1100, 870]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(add).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
 test("shows the stock of a color, updates it live and filters by it", async ({ page, request }) => {
   const post = async (path: string, data: object): Promise<number> => {
     const response = await request.post(`${API_BASE}/${path}`, { data });
@@ -165,7 +176,9 @@ test("a filament is marked for reordering below its own limit", async ({ page, r
   }
 });
 
-test("wanted colors become a list and can be reset", async ({ page }) => {
+test("wanted colors become a list and can be reset", async ({ page, request }) => {
+  // Shown at once but saved a moment later, so reloading too early would lose the last change.
+  const stored = async () => Object.values(JSON.parse((await (await request.get(wishlist)).json()).value));
   await fakeStore(page);
   await page.goto("/bambu");
   const green = page.locator(".tile", { hasText: "99001" });
@@ -183,6 +196,11 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   // Refill and spool are counted apart.
   await green.getByRole("button", { name: /^Add .*With spool/ }).click();
   await expect(green.getByRole("textbox")).toHaveCount(2);
+  // Marked as wanted, which is not the same as being in stock.
+  await expect(green.locator(".badge")).toHaveText("Wish list: 3");
+  await expect(green).toHaveClass(/wanted/);
+  await expect(green).not.toHaveClass(/owned/);
+  await expect(red.locator(".badge")).toHaveCount(0);
 
   await red.getByRole("button", { name: /^Add .*Refill/ }).click();
   // Emptying the field to type another number must not take it away.
@@ -201,6 +219,7 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
     /PLA Basic\s*Test Red 99002\s*Refill\s*sold out\s*12/,
   ]);
 
+  await expect.poll(stored).toEqual([2, 1, 12]);
   await page.reload();
   await expect(count).toHaveValue("2");
   await expect(create).toHaveText("Create list (15)");
@@ -211,9 +230,38 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   await expect(green.getByRole("textbox")).toHaveCount(1);
 
   await page.getByRole("button", { name: "Reset" }).click();
-  await expect(page.locator(".wish, .list, .wishbar")).toHaveCount(0);
+  await expect(page.locator(".wish, .badge, .list, .wishbar")).toHaveCount(0);
+  await expect.poll(stored).toEqual([]);
   await page.reload();
   await expect(red.getByRole("button", { name: /^Add .*Refill/ })).toBeVisible();
+});
+
+test("one product can be read from the store again", async ({ page }) => {
+  await fakeStore(page);
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  let fail = false;
+  await page.route("**/api/v1/bambu-store/pla-basic-filament/refresh", async (route) => {
+    if (fail) return route.fulfill({ status: 502, json: { message: "no" } });
+    await asked;
+    const updated = structuredClone(catalog);
+    updated.products[0].colors[0].variants[0].price = 12.34;
+    return route.fulfill({ json: updated });
+  });
+  await page.goto("/bambu");
+  const green = page.locator(".tile", { hasText: "99001" });
+  await expect(green).toContainText("€16.99");
+  const button = page.getByRole("button", { name: "Read PLA Basic from the store again" });
+  await button.click();
+  await expect(button).toBeDisabled();
+  answer();
+  await expect(green).toContainText("€12.34");
+  await expect(button).toBeEnabled();
+
+  fail = true;
+  await button.click();
+  await expect(page.getByText("Could not read PLA Basic from the store.")).toBeVisible();
+  await expect(green).toContainText("€12.34");
 });
 
 test("the bookmark puts the list into the store's cart", async ({ page, context }) => {

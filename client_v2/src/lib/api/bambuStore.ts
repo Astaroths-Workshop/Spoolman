@@ -1,4 +1,4 @@
-import { getJson } from './http';
+import { getJson, postJson } from './http';
 import type { MultiColorDirection } from '$lib/types';
 
 // The Bambu Lab store's filament range, as the server last read it (spoolman/bambustore.py).
@@ -46,4 +46,9 @@ export interface StoreCatalog {
 
 export function getStoreCatalog(signal?: AbortSignal): Promise<StoreCatalog> {
 	return getJson<StoreCatalog>('/bambu-store', {}, signal);
+}
+
+/** Have the server read one product page now. Answers with the whole, updated range. */
+export function refreshStoreProduct(slug: string): Promise<StoreCatalog> {
+	return postJson<StoreCatalog>(`/bambu-store/${encodeURIComponent(slug)}/refresh`, {});
 }

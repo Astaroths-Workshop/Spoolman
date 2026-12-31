@@ -1,9 +1,11 @@
 """Tests for reading the Bambu Lab store's filament range."""
 
+import asyncio
 import datetime
 import json
 from pathlib import Path
 
+import anyio.lowlevel
 import httpx
 import pytest
 
@@ -129,7 +131,9 @@ class Store:
             "/products/pla-b": page("PLA B", [variant("PLA B - Blue (10600) / Refill / 1kg")]),
         }
 
-    def answer(self, request: httpx.Request) -> httpx.Response:  # noqa: D102
+    async def answer(self, request: httpx.Request) -> httpx.Response:  # noqa: D102
+        # Let others run meanwhile, as a real request would.
+        await anyio.lowlevel.checkpoint()
         path = request.url.path
         self.requests.append(path)
         return httpx.Response(self.status.get(path, 200), text=self.pages[path])
@@ -198,6 +202,76 @@ async def test_missing_page_does_not_hold_up_the_others(store: Store, monkeypatc
     for _ in range(4):
         await bambustore.sync_step()
     assert store.requests == ["/sitemap_products_1.xml", "/products/pla-a", "/products/pla-b"]
+
+
+@pytest.mark.asyncio
+async def test_refresh_reads_only_the_page_asked_for(store: Store, monkeypatch: pytest.MonkeyPatch):
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(bambustore.asyncio, "sleep", sleep)
+    set_clock(monkeypatch, 0)
+    for _ in range(3):
+        await bambustore.sync_step()
+    store.pages["/products/pla-b"] = page("PLA B", [variant("PLA B - Blue (10600) / Refill / 1kg", price=9.99)])
+
+    # Just read, so there is nothing new to get.
+    await bambustore.refresh_product("pla-b")
+    assert len(store.requests) == 3
+
+    set_clock(monkeypatch, 1)
+    await bambustore.refresh_product("pla-b")
+    assert store.requests[3:] == ["/products/pla-b"]
+    assert waits == []
+    price = [p.colors[0].variants[0].price for p in bambustore.get_catalog().products]
+    assert price == [16.99, 9.99]
+
+    # The next one right after it is spaced out.
+    await bambustore.refresh_product("pla-a")
+    assert waits == [5]
+
+    with pytest.raises(bambustore.UnknownProductError):
+        await bambustore.refresh_product("../cart")
+    assert len(store.requests) == 5
+
+
+@pytest.mark.asyncio
+async def test_failed_refresh_keeps_data(store: Store, monkeypatch: pytest.MonkeyPatch):
+    set_clock(monkeypatch, 0)
+    for _ in range(3):
+        await bambustore.sync_step()
+    set_clock(monkeypatch, 1)
+    store.status["/products/pla-a"] = 500
+    with pytest.raises(bambustore.RefreshError):
+        await bambustore.refresh_product("pla-a")
+    catalog = bambustore.get_catalog()
+    assert catalog.paused_until is None
+    assert len(catalog.products) == 2
+
+    # Too many requests pause everything, further refreshes included.
+    set_clock(monkeypatch, 2)
+    store.status["/products/pla-a"] = 429
+    await bambustore.refresh_product("pla-a")
+    await bambustore.refresh_product("pla-b")
+    assert len(store.requests) == 5
+    catalog = bambustore.get_catalog()
+    assert catalog.paused_until is not None
+    assert len(catalog.products) == 2
+
+
+@pytest.mark.asyncio
+async def test_refresh_and_sync_do_not_undo_each_other(store: Store, monkeypatch: pytest.MonkeyPatch):
+    set_clock(monkeypatch, 0)
+    for _ in range(2):
+        await bambustore.sync_step()
+    set_clock(monkeypatch, 1)
+    await asyncio.gather(bambustore.refresh_product("pla-a"), bambustore.sync_step())
+    assert len(store.requests) == 4
+    products = bambustore.get_catalog().products
+    assert [p.name for p in products] == ["PLA A", "PLA B"]
+    assert products[0].fetched == bambustore._now()  # noqa: SLF001
 
 
 def test_off_by_default(monkeypatch: pytest.MonkeyPatch):
