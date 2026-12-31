@@ -64,7 +64,9 @@
 			<SearchBox />
 		</div>
 		<div class="add-desktop">
-			<Button onclick={onadd}><Plus size={15} /> {m['topbar.addSpools']()}</Button>
+			<Button onclick={onadd} title={m['topbar.addSpools']()} ariaLabel={m['topbar.addSpools']()}>
+				<Plus size={15} /> <span class="add-label">{m['topbar.addSpools']()}</span>
+			</Button>
 		</div>
 
 		<!-- Mobile: the expanded search overlays the row so the typed query is visible. -->
@@ -98,6 +100,32 @@
 	}
 	.spacer {
 		flex: 1;
+	}
+	/* When space runs out the search field gives way first. The tabs scroll as a last
+	   resort, for languages with long names. */
+	.nav-desktop {
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+		/* Room for the focus ring, which scrolling would cut off. */
+		margin: -3px;
+		padding: 3px;
+	}
+	.search-desktop {
+		flex: 0 1000 280px;
+		min-width: 90px;
+	}
+	.search-desktop :global(.search-box > .search) {
+		width: 100%;
+	}
+	.add-desktop {
+		flex: none;
+		white-space: nowrap;
+	}
+	@media (max-width: 1180px) {
+		.add-label {
+			display: none;
+		}
 	}
 	.scan-btn {
 		flex: none;

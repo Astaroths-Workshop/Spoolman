@@ -65,6 +65,17 @@ test("the tab is only there when the store is turned on", async ({ page }) => {
   await expect(page.locator(".tile")).toHaveCount(2);
 });
 
+test("the top bar fits next to the additional tab", async ({ page }) => {
+  await fakeStore(page);
+  await page.goto("/bambu");
+  const add = onlyVisible(page.locator("header").getByRole("button", { name: "Add spools" }));
+  for (const width of [1280, 1100, 870]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(add).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
 test("shows the stock of a color, updates it live and filters by it", async ({ page, request }) => {
   const post = async (path: string, data: object): Promise<number> => {
     const response = await request.post(`${API_BASE}/${path}`, { data });
