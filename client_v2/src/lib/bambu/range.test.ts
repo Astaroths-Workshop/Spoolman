@@ -109,3 +109,32 @@ describe('filterRange', () => {
 		expect(names(filterRange(range, { ...all, onlyAvailable: true }))).toEqual(['Black', 'Charcoal']);
 	});
 });
+
+describe('product order', () => {
+	it('starts with the main products and keeps the store order for the rest', () => {
+		const names = [
+			'PETG Basic',
+			'ABS',
+			'PLA Galaxy',
+			'PLA Silk+',
+			'PETG Translucent',
+			'PLA Basic Gradient',
+			'PLA Matte',
+			'PETG Matte',
+			'PLA Basic'
+		];
+		const products = names.map((name) => ({ slug: name, name, url: '', fetched: '', colors: [] }));
+		const range = buildRange({ ...catalog, products }, [], [], []);
+		expect(range.products.map((p) => p.product.name)).toEqual([
+			'PLA Basic',
+			'PLA Matte',
+			'PLA Silk+',
+			'PETG Basic',
+			'PETG Matte',
+			'PETG Translucent',
+			'PLA Galaxy',
+			'ABS',
+			'PLA Basic Gradient'
+		]);
+	});
+});

@@ -660,6 +660,7 @@
     "bambu.refill": "Refill",
     "bambu.spool": "With spool",
     "bambu.soldOut": "sold out",
+    "bambu.openProduct": "Open {{name}} in the store",
     "bambu.unlisted": "No longer in the store",
     "bambu.unlistedHint": "Your Bambu Lab filaments that the store does not list, or that could not be matched",
     "bambu.want": "Add",

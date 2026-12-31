@@ -14,17 +14,20 @@
 	import { getList, isAbortError } from '$lib/api/http';
 	import { live } from '$lib/api/live';
 	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
-	import { buildRange, filterRange, type Stock } from '$lib/bambu/range';
+	import { buildRange, filterRange, type RangeProduct, type Stock } from '$lib/bambu/range';
 	import { cartBookmark, cartLink, cartRows } from '$lib/bambu/cart';
 	import { MAX_WISH, parseCount, wishRows } from '$lib/bambu/wishlist';
 	import { libraryHref } from '$lib/library/params';
+	import { collapsedGroups, groupId } from '$lib/stores/collapsedGroups.svelte';
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import { wishlist } from '$lib/stores/wishlist.svelte';
 	import type { Filament, Spool, Vendor } from '$lib/types';
 	import { weightAuto } from '$lib/utils/format';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import * as m from '$lib/paraglide/messages';
-	import { tick } from 'svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import { tick, type Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
 	let catalog = $state.raw<StoreCatalog>();
@@ -136,6 +139,8 @@
 
 	let range = $derived(catalog && buildRange(catalog, filaments, spools, vendors));
 	let shown = $derived(range && filterRange(range, { search, onlyOwned, onlyAvailable, onlyLow }));
+	// A search opens every group: a match inside a closed one would look like no match.
+	let searching = $derived(search.trim() !== '');
 	let colors = $derived(range?.products.flatMap((p) => p.colors) ?? []);
 	let rows = $derived(range ? wishRows(range, wishes) : []);
 	let buyable = $derived(cartRows(rows));
@@ -207,6 +212,92 @@
 			onclick={() => setWish(key, 1)}>{m['bambu.want']()}</button
 		>
 	{/if}
+{/snippet}
+
+{#snippet group(key: string, name: string, head: Snippet, body: Snippet)}
+	{@const id = groupId('bambu', key)}
+	{@const open = searching || !collapsedGroups.has(id)}
+	<section>
+		<h2 class="group">
+			<button
+				type="button"
+				class="fold"
+				aria-expanded={open}
+				disabled={searching}
+				onclick={() => collapsedGroups.toggle(id)}
+			>
+				<span class="chevron" class:open><ChevronRight size={16} /></span>
+				{name}
+			</button>
+			{@render head()}
+		</h2>
+		{#if open}{@render body()}{/if}
+	</section>
+{/snippet}
+
+{#snippet productGroup({ product, colors }: RangeProduct)}
+	{#snippet head()}
+		<span class="hint">{colors.length}</span>
+		<a
+			class="store"
+			href={product.url}
+			target="_blank"
+			rel="noreferrer"
+			title={m['bambu.openProduct']({ name: product.name })}
+			aria-label={m['bambu.openProduct']({ name: product.name })}
+		>
+			<ExternalLink size={16} />
+		</a>
+		<button
+			type="button"
+			class="refresh"
+			title={m['bambu.refresh']({ name: product.name })}
+			aria-label={m['bambu.refresh']({ name: product.name })}
+			aria-busy={refreshing.has(product.slug)}
+			disabled={refreshing.has(product.slug) || !!catalog?.paused_until}
+			onclick={() => refresh(product.slug, product.name)}
+		>
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" />
+			</svg>
+		</button>
+		<span class="hint">{m['bambu.asOf']({ time: dateTime(product.fetched) })}</span>
+	{/snippet}
+	{#snippet body()}
+		<div class="grid">
+			{#each colors as { color, stock } (color.code)}
+				{@const wanted = color.variants.reduce((sum, v) => sum + (wishes[v.url] ?? 0), 0)}
+				<article class="tile" class:owned={stock.spools > 0} class:wanted={wanted > 0}>
+					<Swatch
+						colors={color.color_hexes.map((h) => '#' + h)}
+						direction={color.multi_color_direction}
+						size={34}
+					/>
+					<div class="body">
+						{#if wanted > 0}
+							<div class="badge">{m['bambu.wishlist']()}: {wanted}</div>
+						{/if}
+						<div class="name">{color.line ?? ''} {color.name} <span class="code">{color.code}</span></div>
+						{@render stockLines(stock)}
+						{#each color.variants as v (v.url)}
+							<div class="offer">
+								<a class:out={!v.available} href={v.url} target="_blank" rel="noreferrer">
+									{packaging(v)}<br />
+									{v.available ? price(v) : m['bambu.soldOut']()}
+								</a>
+								{@render wish(v.url, `${color.line ?? product.name} ${color.name}, ${packaging(v)}`)}
+							</div>
+						{/each}
+					</div>
+				</article>
+			{/each}
+		</div>
+	{/snippet}
+	{@render group(product.slug, product.name, head, body)}
+{/snippet}
+
+{#snippet unlistedHead()}
+	<span class="hint">{m['bambu.unlistedHint']()}</span>
 {/snippet}
 
 <svelte:head><title>{m['bambu.title']()} | Spoolman</title></svelte:head>
@@ -309,60 +400,12 @@
 			</section>
 		{/if}
 
-		{#each shown.products as { product, colors } (product.slug)}
-			<section>
-				<h2>
-					<a href={product.url} target="_blank" rel="noreferrer">{product.name}</a>
-					<span class="hint">{colors.length}</span>
-					<button
-						type="button"
-						class="refresh"
-						title={m['bambu.refresh']({ name: product.name })}
-						aria-label={m['bambu.refresh']({ name: product.name })}
-						aria-busy={refreshing.has(product.slug)}
-						disabled={refreshing.has(product.slug) || !!catalog.paused_until}
-						onclick={() => refresh(product.slug, product.name)}
-					>
-						<svg viewBox="0 0 24 24" aria-hidden="true">
-							<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" />
-						</svg>
-					</button>
-					<span class="hint">{m['bambu.asOf']({ time: dateTime(product.fetched) })}</span>
-				</h2>
-				<div class="grid">
-					{#each colors as { color, stock } (color.code)}
-						{@const wanted = color.variants.reduce((sum, v) => sum + (wishes[v.url] ?? 0), 0)}
-						<article class="tile" class:owned={stock.spools > 0} class:wanted={wanted > 0}>
-							<Swatch
-								colors={color.color_hexes.map((h) => '#' + h)}
-								direction={color.multi_color_direction}
-								size={34}
-							/>
-							<div class="body">
-								{#if wanted > 0}
-									<div class="badge">{m['bambu.wishlist']()}: {wanted}</div>
-								{/if}
-								<div class="name">{color.line ?? ''} {color.name} <span class="code">{color.code}</span></div>
-								{@render stockLines(stock)}
-								{#each color.variants as v (v.url)}
-									<div class="offer">
-										<a class:out={!v.available} href={v.url} target="_blank" rel="noreferrer">
-											{packaging(v)}<br />
-											{v.available ? price(v) : m['bambu.soldOut']()}
-										</a>
-										{@render wish(v.url, `${color.line ?? product.name} ${color.name}, ${packaging(v)}`)}
-									</div>
-								{/each}
-							</div>
-						</article>
-					{/each}
-				</div>
-			</section>
+		{#each shown.products as entry (entry.product.slug)}
+			{@render productGroup(entry)}
 		{/each}
 
 		{#if shown.unlisted.length > 0 && catalog.pending === 0}
-			<section>
-				<h2>{m['bambu.unlisted']()} <span class="hint">{m['bambu.unlistedHint']()}</span></h2>
+			{#snippet unlistedBody()}
 				<div class="grid">
 					{#each shown.unlisted as { filament, stock } (filament.id)}
 						<article class="tile" class:owned={stock.spools > 0}>
@@ -374,7 +417,8 @@
 						</article>
 					{/each}
 				</div>
-			</section>
+			{/snippet}
+			{@render group('unlisted', m['bambu.unlisted'](), unlistedHead, unlistedBody)}
 		{/if}
 
 		{#if colors.length > 0 && shown.products.length === 0 && shown.unlisted.length === 0}
@@ -443,24 +487,51 @@
 		border-radius: var(--radius-md);
 	}
 	section {
-		margin-bottom: 24px;
+		margin-bottom: 14px;
 	}
 	h2 {
 		margin: 0 0 10px;
 		font-size: 14px;
 		font-weight: 600;
 	}
-	h2 a {
-		color: var(--text);
+	.group {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 4px 8px;
+		margin: 0 0 10px;
+		font-size: 14px;
+		font-weight: 600;
 	}
+	.fold {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-height: 34px;
+		padding: 0 4px 0 0;
+		font: inherit;
+		color: var(--text);
+		background: none;
+		border: 0;
+		cursor: pointer;
+	}
+	.fold:disabled {
+		cursor: default;
+	}
+	.chevron {
+		display: inline-flex;
+		transition: transform 0.12s;
+	}
+	.chevron.open {
+		transform: rotate(90deg);
+	}
+	.store,
 	.refresh {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		width: 30px;
 		height: 30px;
-		margin: 0 4px;
-		vertical-align: middle;
 		color: var(--text-2);
 		background: var(--input-bg);
 		border: 1px solid var(--border-input);

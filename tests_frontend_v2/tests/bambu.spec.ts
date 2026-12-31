@@ -368,3 +368,36 @@ test("the wish list is the same on every device and keeps what both add", async 
     await context.close();
   }
 });
+
+test("products are sorted into groups that stay closed", async ({ page }) => {
+  await fakeStore(page);
+  const [basic] = catalog.products;
+  const other = (slug: string, name: string, code: string) => ({ ...basic, slug, name, colors: [color(code, name, true)] });
+  const products = [other("abs", "ABS", "99011"), other("pla-matte", "PLA Matte", "99012"), basic];
+  await page.route("**/api/v1/bambu-store", (route) => route.fulfill({ json: { ...catalog, products } }));
+  await page.goto("/bambu");
+
+  const groups = page.locator(".fold");
+  await expect(groups).toHaveText(["PLA Basic", "PLA Matte", "ABS"]);
+  const tiles = page.locator(".tile");
+  await expect(tiles).toHaveCount(4);
+  const basicGroup = page.getByRole("button", { name: "PLA Basic", exact: true });
+  await basicGroup.click();
+  await expect(basicGroup).toHaveAttribute("aria-expanded", "false");
+  await expect(tiles).toHaveCount(2);
+  await page.getByRole("button", { name: "ABS", exact: true }).click();
+  await expect(tiles).toHaveCount(1);
+
+  await page.reload();
+  await expect(groups).toHaveCount(3);
+  await expect(tiles).toHaveCount(1);
+
+  // A search also finds what is in a closed group, without opening it for good.
+  const search = page.getByPlaceholder(/Search/).last();
+  await search.fill("99011");
+  await expect(tiles).toHaveText([/ABS/]);
+  await search.fill("");
+  await expect(tiles).toHaveCount(1);
+  await basicGroup.click();
+  await expect(tiles).toHaveCount(3);
+});
