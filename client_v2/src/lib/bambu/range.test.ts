@@ -108,6 +108,21 @@ describe('filterRange', () => {
 		expect(names(filterRange(range, { ...all, onlyOwned: true }))).toEqual(['Black', 'Charcoal']);
 		expect(names(filterRange(range, { ...all, onlyAvailable: true }))).toEqual(['Black', 'Charcoal']);
 	});
+
+	it('narrows down to what is on order', () => {
+		const products = [
+			{
+				...catalog.products[0],
+				colors: ['a', 'b'].map((url) =>
+					color(url, url, { variants: [{ packaging: 'refill', available: true, url }] })
+				)
+			}
+		];
+		const range = buildRange({ ...catalog, products }, filaments, spools, vendors);
+		const ordered = filterRange(range, { ...all, ordered: { b: 2 } });
+		expect(names(ordered)).toEqual(['b']);
+		expect(ordered.unlisted).toEqual([]);
+	});
 });
 
 describe('product order', () => {

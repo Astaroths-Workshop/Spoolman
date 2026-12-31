@@ -16,11 +16,12 @@
 	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
 	import { buildRange, filterRange, type RangeProduct, type Stock } from '$lib/bambu/range';
 	import { cartBookmark, cartLink, cartRows } from '$lib/bambu/cart';
-	import { MAX_WISH, parseCount, wishRows } from '$lib/bambu/wishlist';
+	import { parseOrder } from '$lib/bambu/order';
+	import { MAX_WISH, parseCount, wishRows, type Wishes } from '$lib/bambu/wishlist';
 	import { libraryHref } from '$lib/library/params';
 	import { collapsedGroups, groupId } from '$lib/stores/collapsedGroups.svelte';
 	import { toasts } from '$lib/stores/toasts.svelte';
-	import { wishlist } from '$lib/stores/wishlist.svelte';
+	import { order, orders, wishlist } from '$lib/stores/wishlist.svelte';
 	import type { Filament, Spool, Vendor } from '$lib/types';
 	import { weightAuto } from '$lib/utils/format';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -40,10 +41,11 @@
 	let onlyOwned = $state(false);
 	let onlyAvailable = $state(false);
 	let onlyLow = $state(false);
+	let onlyOrdered = $state(false);
 
 	let wishes = $derived(wishlist.items);
 	// The field being typed in may be empty for a moment; it only counts once it is left.
-	let emptyKey = $state('');
+	let emptyField = $state('');
 	let listShown = $state(false);
 	let list = $state<HTMLElement>();
 	let copied = $state(false);
@@ -58,20 +60,33 @@
 		copied = true;
 	}
 
-	function setWish(key: string, count: number) {
-		wishlist.set(key, count);
-	}
-
-	function typeWish(key: string, input: HTMLInputElement) {
+	function typeCount(list: typeof wishlist, key: string, field: string, input: HTMLInputElement) {
 		const count = parseCount(input.value);
-		emptyKey = count ? '' : key;
-		if (count) setWish(key, count);
+		emptyField = count ? '' : field;
+		if (count) list.set(key, count);
 		input.value = count ? String(count) : '';
 	}
 
-	function leaveWish(key: string) {
-		if (emptyKey === key) setWish(key, 0);
-		emptyKey = '';
+	function leaveCount(list: typeof wishlist, key: string, field: string) {
+		if (emptyField === field) list.set(key, 0);
+		emptyField = '';
+	}
+
+	let orderText = $state('');
+	let ordering = $state(false);
+
+	/** Returns whether it was saved. Not twice at once: that would count everything double. */
+	async function putOnOrder(counts: Wishes): Promise<boolean> {
+		ordering = true;
+		try {
+			return await order(counts);
+		} finally {
+			ordering = false;
+		}
+	}
+
+	async function takeOrderText() {
+		if (await putOnOrder(parsed.counts)) orderText = '';
 	}
 
 	async function showList() {
@@ -120,7 +135,7 @@
 		Promise.all([getStoreCatalog(ac.signal), loadStock(ac.signal)])
 			.then(([c]) => (catalog = c))
 			.catch(onError);
-		const unfollow = wishlist.follow(onError);
+		const unfollow = [wishlist, orders].map((list) => list.follow(onError));
 
 		// Adding several spools sends one event each, so wait for the burst to end.
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -131,20 +146,33 @@
 		const stops = (['spool', 'filament', 'vendor'] as const).map((r) => live.subscribe(r, {}, reload));
 		return () => {
 			ac.abort();
-			unfollow();
+			for (const stop of unfollow) stop();
 			clearTimeout(timer);
 			for (const stop of stops) stop();
 		};
 	});
 
 	let range = $derived(catalog && buildRange(catalog, filaments, spools, vendors));
-	let shown = $derived(range && filterRange(range, { search, onlyOwned, onlyAvailable, onlyLow }));
+	let shown = $derived(
+		range &&
+			filterRange(range, {
+				search,
+				onlyOwned,
+				onlyAvailable,
+				onlyLow,
+				ordered: onlyOrdered ? orders.items : undefined
+			})
+	);
 	// A search opens every group: a match inside a closed one would look like no match.
 	let searching = $derived(search.trim() !== '');
 	let colors = $derived(range?.products.flatMap((p) => p.colors) ?? []);
 	let rows = $derived(range ? wishRows(range, wishes) : []);
 	let buyable = $derived(cartRows(rows));
-	let wished = $derived(rows.reduce((sum, r) => sum + r.count, 0));
+	let inStore = $derived(rows.filter((r) => r.variant.available));
+	let orderRows = $derived(range ? wishRows(range, orders.items) : []);
+	let parsed = $derived(parseOrder(orderText, range ?? { products: [], unlisted: [] }));
+	const total = (list: { count: number }[]) => list.reduce((sum, r) => sum + r.count, 0);
+	let wished = $derived(total(rows));
 	// The oldest page decides how current the whole range is.
 	let asOf = $derived(catalog?.products.map((p) => p.fetched).sort()[0]);
 
@@ -179,37 +207,43 @@
 	{/if}
 {/snippet}
 
+{#snippet counter(list: typeof wishlist, key: string, name: string)}
+	{@const count = list.items[key] ?? 0}
+	{@const field = `${list.key} ${key}`}
+	<div class="wish" class:order={list === orders} role="group" aria-label={name}>
+		<button type="button" aria-label={m['bambu.wishLess']()} onclick={() => list.set(key, count - 1)}>
+			−
+		</button>
+		<input
+			type="text"
+			inputmode="numeric"
+			aria-label={m['bambu.wishCount']({ name })}
+			value={emptyField === field ? '' : count}
+			oninput={(e) => typeCount(list, key, field, e.currentTarget)}
+			onfocus={(e) => e.currentTarget.select()}
+			onblur={() => leaveCount(list, key, field)}
+			onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+		/>
+		<button
+			type="button"
+			aria-label={m['bambu.wishMore']()}
+			disabled={count >= MAX_WISH}
+			onclick={() => list.set(key, count + 1)}
+		>
+			+
+		</button>
+	</div>
+{/snippet}
+
 {#snippet wish(key: string, name: string)}
 	{#if wishes[key]}
-		<div class="wish" role="group" aria-label={name}>
-			<button type="button" aria-label={m['bambu.wishLess']()} onclick={() => setWish(key, wishes[key] - 1)}>
-				−
-			</button>
-			<input
-				type="text"
-				inputmode="numeric"
-				aria-label={m['bambu.wishCount']({ name })}
-				value={emptyKey === key ? '' : wishes[key]}
-				oninput={(e) => typeWish(key, e.currentTarget)}
-				onfocus={(e) => e.currentTarget.select()}
-				onblur={() => leaveWish(key)}
-				onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-			/>
-			<button
-				type="button"
-				aria-label={m['bambu.wishMore']()}
-				disabled={wishes[key] >= MAX_WISH}
-				onclick={() => setWish(key, wishes[key] + 1)}
-			>
-				+
-			</button>
-		</div>
+		{@render counter(wishlist, key, name)}
 	{:else}
 		<button
 			type="button"
 			class="want"
 			aria-label={m['bambu.wantName']({ name })}
-			onclick={() => setWish(key, 1)}>{m['bambu.want']()}</button
+			onclick={() => wishlist.set(key, 1)}>{m['bambu.want']()}</button
 		>
 	{/if}
 {/snippet}
@@ -267,13 +301,22 @@
 		<div class="grid">
 			{#each colors as { color, stock } (color.code)}
 				{@const wanted = color.variants.reduce((sum, v) => sum + (wishes[v.url] ?? 0), 0)}
-				<article class="tile" class:owned={stock.spools > 0} class:wanted={wanted > 0}>
+				{@const coming = color.variants.reduce((sum, v) => sum + (orders.items[v.url] ?? 0), 0)}
+				<article
+					class="tile"
+					class:owned={stock.spools > 0}
+					class:ordered={coming > 0}
+					class:wanted={wanted > 0}
+				>
 					<Swatch
 						colors={color.color_hexes.map((h) => '#' + h)}
 						direction={color.multi_color_direction}
 						size={34}
 					/>
 					<div class="body">
+						{#if coming > 0}
+							<div class="badge order">{m['bambu.ordered']()}: {coming}</div>
+						{/if}
 						{#if wanted > 0}
 							<div class="badge">{m['bambu.wishlist']()}: {wanted}</div>
 						{/if}
@@ -335,6 +378,14 @@
 				<Toggle checked={onlyLow} onchange={(v) => (onlyLow = v)} ariaLabel={m['bambu.onlyLow']()} />
 				{m['bambu.onlyLow']()}
 			</span>
+			<span class="switch">
+				<Toggle
+					checked={onlyOrdered}
+					onchange={(v) => (onlyOrdered = v)}
+					ariaLabel={m['bambu.onlyOrdered']()}
+				/>
+				{m['bambu.onlyOrdered']()}
+			</span>
 		{/if}
 	</div>
 
@@ -348,6 +399,49 @@
 			<p class="notice">{m['bambu.paused']({ time: dateTime(catalog.paused_until) })}</p>
 		{:else if catalog.pending > 0 || catalog.products.length === 0}
 			<p class="notice">{m['bambu.pending']({ count: catalog.pending })}</p>
+		{/if}
+
+		{#if colors.length > 0}
+			<details class="orders">
+				<summary>{m['bambu.ordered']()} ({total(orderRows)})</summary>
+				{#if orderRows.length > 0}
+					<table>
+						<tbody>
+							{#each orderRows as row (row.variant.url)}
+								<tr>
+									<td>
+										{row.material}
+										{row.color.name} <span class="code">{row.color.code}</span><br />
+										<span class="hint">{packaging(row.variant)}</span>
+									</td>
+									<td>
+										{@render counter(
+											orders,
+											row.variant.url,
+											`${row.material} ${row.color.name}, ${packaging(row.variant)}`
+										)}
+									</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+					<p class="hint">{m['bambu.orderHint']()}</p>
+				{/if}
+				<label>
+					{m['bambu.orderPaste']()}
+					<textarea rows="5" bind:value={orderText}></textarea>
+				</label>
+				{#if parsed.unknown.length > 0}
+					<p class="gone">{m['bambu.orderUnknown']({ lines: parsed.unknown.join('; ') })}</p>
+				{/if}
+				{#if parsed.spools > 0}
+					<Button variant="primary" disabled={ordering} onclick={takeOrderText}>
+						{m['bambu.orderAdd']({ count: parsed.spools })}
+					</Button>
+				{:else if orderText.trim() && parsed.unknown.length === 0}
+					<p class="gone">{m['bambu.orderNothing']()}</p>
+				{/if}
+			</details>
 		{/if}
 
 		{#if listShown && rows.length > 0}
@@ -378,7 +472,16 @@
 				</table>
 				{#if buyable.length > 0}
 					<Button variant="primary" onclick={() => window.open(cartLink(buyable), '_blank', 'noopener')}>
-						{m['bambu.toStore']({ count: buyable.reduce((sum, r) => sum + r.count, 0) })}
+						{m['bambu.toStore']({ count: total(buyable) })}
+					</Button>
+				{/if}
+				{#if inStore.length > 0}
+					<Button
+						variant="outline"
+						disabled={ordering}
+						onclick={() => putOnOrder(Object.fromEntries(inStore.map((r) => [r.variant.url, r.count])))}
+					>
+						{m['bambu.markOrdered']({ count: total(inStore) })}
 					</Button>
 				{/if}
 				{#if buyable.length < rows.length}
@@ -582,6 +685,12 @@
 	.tile.wanted:not(.owned) {
 		border: 1px dashed var(--wish);
 	}
+	.tile.ordered:not(.wanted) {
+		background-image: linear-gradient(var(--order-wash), var(--order-wash));
+	}
+	.tile.ordered:not(.owned, .wanted) {
+		border: 1px dashed var(--order);
+	}
 	.badge {
 		align-self: flex-start;
 		padding: 1px 7px;
@@ -590,6 +699,9 @@
 		color: #fff;
 		background: var(--wish-fill);
 		border-radius: var(--radius-sm);
+	}
+	.badge.order {
+		background: var(--order-fill);
 	}
 	.body {
 		flex: 1;
@@ -668,11 +780,49 @@
 	.wish input {
 		border-color: var(--wish);
 	}
+	.wish.order button,
+	.wish.order input {
+		border-color: var(--order);
+	}
 	/* 16px keeps iOS from zooming in when the field is tapped. */
 	.wish input {
 		width: 44px;
 		font-size: 16px;
 		text-align: center;
+	}
+	.orders {
+		max-width: 560px;
+		margin-bottom: 14px;
+		font-size: 13px;
+	}
+	.orders summary {
+		padding: 8px 0;
+		font-size: 14px;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.orders td {
+		padding: 6px 18px 6px 0;
+		border-bottom: 1px solid var(--border-soft);
+	}
+	.orders label {
+		display: block;
+		margin: 12px 0 8px;
+		color: var(--text-2);
+	}
+	/* 16px for iOS, as above. */
+	.orders textarea {
+		display: block;
+		box-sizing: border-box;
+		width: 100%;
+		margin-top: 6px;
+		padding: 8px 10px;
+		font: inherit;
+		font-size: 16px;
+		color: var(--text);
+		background: var(--input-bg);
+		border: 1px solid var(--border-input);
+		border-radius: var(--radius);
 	}
 	.list details {
 		margin-top: 12px;

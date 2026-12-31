@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spoolman.api.v1.models import EventType
-from spoolman.database import filament, models, spool, vendor
+from spoolman.database import bambu_order, filament, models, spool, vendor
 from spoolman.exceptions import ItemCreateError, ItemNotFoundError, TagConflictError
 from spoolman.tags import TARGET_FILAMENT, TARGET_SPOOL, normalize_format, normalize_uid
 from spoolman.tags import decode as tag_decode
@@ -485,6 +485,7 @@ async def create_spool_from_decoded_tag(
     if filament_created:
         await filament.filament_changed(filament_item, EventType.ADDED)
     await spool.spool_changed(spool_item, EventType.ADDED)
+    await bambu_order.spool_arrived(db, spool_item)
     return spool_item
 
 

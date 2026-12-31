@@ -23,7 +23,7 @@ from spoolman.api.v1.models import (
     _sanitize_color_hex,
     _sanitize_multi_color_hexes,
 )
-from spoolman.database import filament, models
+from spoolman.database import bambu_order, filament, models
 from spoolman.database.extra_field_query import (
     ExtraFieldJoin,
     apply_extra_field_filters_and_sort,
@@ -133,6 +133,7 @@ async def create(
         return spool
     await db.commit()
     await spool_changed(spool, EventType.ADDED)
+    await bambu_order.spool_arrived(db, spool)
     return spool
 
 

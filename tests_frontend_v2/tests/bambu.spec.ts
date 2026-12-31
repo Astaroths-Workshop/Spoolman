@@ -39,11 +39,13 @@ const catalog = {
 };
 
 const wishlist = `${API_BASE}/setting/bambu_wishlist`;
+const orders = `${API_BASE}/setting/bambu_orders`;
 
-// The list is on the server, so it would show up in the next test.
+// The lists are on the server, so they would show up in the next test.
 test.afterEach(async ({ request }) => {
   const headers = { "content-type": "application/json" };
-  expect((await request.post(wishlist, { headers, data: '"{}"' })).ok()).toBeTruthy();
+  for (const list of [wishlist, orders])
+    expect((await request.post(list, { headers, data: '"{}"' })).ok()).toBeTruthy();
 });
 
 async function fakeStore(page: Page): Promise<void> {
@@ -435,4 +437,68 @@ test("a broken connection neither loses a wish nor reports a saved one as lost",
   await expect(errors).toHaveCount(0);
   await expect(page.locator(".wish")).toHaveCount(2);
   expect(await stored()).toEqual([1, 1]);
+});
+
+test("what is ordered leaves the wish list and is marked until it arrives", async ({ page, request }) => {
+  const stored = async (list: string) => JSON.parse((await (await request.get(list)).json()).value);
+  const refill = (code: string) => `https://store.example/p?id=${code}1`;
+  await fakeStore(page);
+  await page.goto("/bambu");
+  const green = page.locator(".tile", { hasText: "99001" });
+  const red = page.locator(".tile", { hasText: "99002" });
+  await green.getByRole("button", { name: /^Add .*Refill/ }).click();
+  await green.getByRole("button", { name: "One more" }).click();
+  await red.getByRole("button", { name: /^Add .*Refill/ }).click();
+
+  // Sold out can't have been bought, so it stays a wish.
+  await page.getByRole("button", { name: /^Create list/ }).click();
+  await page.getByRole("button", { name: "Mark as ordered (2)" }).click();
+  // The wish goes a moment later, once the order is saved.
+  await expect(green.locator(".badge")).toHaveText(["Ordered: 2"]);
+  await expect(green).toHaveClass(/ordered/);
+  await expect(red.locator(".badge")).toHaveText("Wish list: 1");
+  await expect.poll(() => stored(orders)).toEqual({ [refill("99001")]: 2 });
+  await expect.poll(() => stored(wishlist)).toEqual({ [refill("99002")]: 1 });
+
+  // The same from the store's own text, which adds to what is already on its way.
+  await page.getByText("Ordered (2)").click();
+  const text = page.getByRole("textbox", { name: /^Paste/ });
+  await text.fill("PLA Basic\nTest Red (99002) / Refill / 1 kg\nx 3\nNew (99003) / Refill / 1 kg\nx 1");
+  await expect(page.getByText("Not found in the range: New (99003)")).toBeVisible();
+  await page.getByRole("button", { name: "Add as ordered (3)" }).click();
+  await expect(red.locator(".badge")).toHaveText(["Ordered: 3"]);
+  await expect(text).toHaveValue("");
+  await expect.poll(() => stored(wishlist)).toEqual({});
+
+  // Counts can be corrected, down to not ordered at all.
+  const row = page.locator(".orders tr", { hasText: "99001" });
+  await row.getByRole("button", { name: "One less" }).click();
+  await expect(green.locator(".badge")).toHaveText("Ordered: 1");
+  await row.getByRole("button", { name: "One less" }).click();
+  await expect(green.locator(".badge")).toHaveCount(0);
+  await page.getByRole("switch", { name: "On order" }).click();
+  await expect(green).toHaveCount(0);
+  await expect(red).toBeVisible();
+  await expect.poll(() => stored(orders)).toEqual({ [refill("99002")]: 3 });
+
+  // The server takes arrived spools off; the page follows.
+  await request.post(orders, {
+    headers: { "content-type": "application/json" },
+    data: JSON.stringify(JSON.stringify({ [refill("99002")]: 2 })),
+  });
+  await expect(red.locator(".badge")).toHaveText("Ordered: 2");
+});
+
+test("wishes stay when the order can't be saved", async ({ page }) => {
+  await fakeStore(page);
+  await page.goto("/bambu");
+  const green = page.locator(".tile", { hasText: "99001" });
+  await green.getByRole("button", { name: /^Add .*Refill/ }).click();
+  await page.route("**/setting/bambu_orders", (route) =>
+    route.request().method() === "POST" ? route.abort() : route.continue()
+  );
+  await page.getByRole("button", { name: /^Create list/ }).click();
+  await page.getByRole("button", { name: "Mark as ordered (1)" }).click();
+  await expect(page.getByText("Could not save the order.")).toBeVisible();
+  await expect(green.locator(".badge")).toHaveText("Wish list: 1");
 });

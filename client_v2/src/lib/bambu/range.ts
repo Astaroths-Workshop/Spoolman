@@ -1,6 +1,7 @@
 import type { StoreCatalog, StoreColor, StoreProduct } from '$lib/api/bambuStore';
 import type { Filament, Spool, Vendor } from '$lib/types';
 import { needsReorder } from '$lib/utils/reorder';
+import type { Wishes } from './wishlist';
 
 // Joins the store's range with what is on the shelf. Pure, so it can be tested without a server.
 
@@ -110,6 +111,8 @@ export interface RangeFilter {
 	onlyOwned: boolean;
 	onlyAvailable: boolean;
 	onlyLow: boolean;
+	/** Set to keep only the colors in these orders. */
+	ordered?: Wishes;
 }
 
 /** Narrow the range down to matching colors; products left without any are dropped. */
@@ -125,17 +128,19 @@ export function filterRange(range: Range, filter: RangeFilter): Range {
 						(!filter.onlyOwned || c.stock.spools > 0) &&
 						(!filter.onlyAvailable || c.available) &&
 						(!filter.onlyLow || c.stock.low) &&
+						(!filter.ordered || c.color.variants.some((v) => filter.ordered?.[v.url])) &&
 						matches(`${product.name} ${c.color.name} ${c.color.code}`)
 				)
 			}))
 			.filter((p) => p.colors.length > 0),
-		unlisted: filter.onlyAvailable
-			? []
-			: range.unlisted.filter(
-					({ filament, stock }) =>
-						(!filter.onlyOwned || stock.spools > 0) &&
-						(!filter.onlyLow || stock.low) &&
-						matches(`${filament.material} ${filament.name}`)
-				)
+		unlisted:
+			filter.onlyAvailable || filter.ordered
+				? []
+				: range.unlisted.filter(
+						({ filament, stock }) =>
+							(!filter.onlyOwned || stock.spools > 0) &&
+							(!filter.onlyLow || stock.low) &&
+							matches(`${filament.material} ${filament.name}`)
+					)
 	};
 }
