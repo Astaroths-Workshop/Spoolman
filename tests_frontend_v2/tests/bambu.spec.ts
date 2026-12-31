@@ -176,7 +176,9 @@ test("a filament is marked for reordering below its own limit", async ({ page, r
   }
 });
 
-test("wanted colors become a list and can be reset", async ({ page }) => {
+test("wanted colors become a list and can be reset", async ({ page, request }) => {
+  // Shown at once but saved a moment later, so reloading too early would lose the last change.
+  const stored = async () => Object.values(JSON.parse((await (await request.get(wishlist)).json()).value));
   await fakeStore(page);
   await page.goto("/bambu");
   const green = page.locator(".tile", { hasText: "99001" });
@@ -217,6 +219,7 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
     /PLA Basic\s*Test Red 99002\s*Refill\s*sold out\s*12/,
   ]);
 
+  await expect.poll(stored).toEqual([2, 1, 12]);
   await page.reload();
   await expect(count).toHaveValue("2");
   await expect(create).toHaveText("Create list (15)");
@@ -228,6 +231,7 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
 
   await page.getByRole("button", { name: "Reset" }).click();
   await expect(page.locator(".wish, .badge, .list, .wishbar")).toHaveCount(0);
+  await expect.poll(stored).toEqual([]);
   await page.reload();
   await expect(red.getByRole("button", { name: /^Add .*Refill/ })).toBeVisible();
 });
