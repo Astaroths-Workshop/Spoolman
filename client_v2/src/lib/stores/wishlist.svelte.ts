@@ -1,4 +1,4 @@
-import { getJson } from '$lib/api/http';
+import { getJson, HttpError } from '$lib/api/http';
 import { live } from '$lib/api/live';
 import { setSetting, type SettingResponse } from '$lib/api/settings';
 import { parseWishes, withWish, type Wishes } from '$lib/bambu/wishlist';
@@ -22,6 +22,32 @@ const parse = (json: string | null | undefined) => {
 };
 const read = async (signal?: AbortSignal) =>
 	parse((await getJson<SettingResponse>(`/setting/${KEY}`, {}, signal)).value);
+
+/** How long to wait before each further try. */
+const RETRY_MS = [300, 1000, 2000];
+
+/** Wait for the time and, on a phone that was put away, for the page to be looked at again. */
+async function pause(ms: number) {
+	await new Promise((resolve) => setTimeout(resolve, ms));
+	while (document.hidden)
+		await new Promise((resolve) => document.addEventListener('visibilitychange', resolve, { once: true }));
+}
+
+/**
+ * Write the changes, trying again when the connection breaks. Phones drop connections often, also
+ * after the server has already saved. Writing a count twice changes nothing.
+ */
+async function write(changes: Wishes) {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await setSetting(KEY, apply(await read(), changes));
+		} catch (e) {
+			const refused = e instanceof HttpError && e.status < 500;
+			if (refused || attempt >= RETRY_MS.length) throw e;
+		}
+		await pause(RETRY_MS[attempt]);
+	}
+}
 
 class Wishlist {
 	items = $state.raw<Wishes>({});
@@ -82,7 +108,7 @@ class Wishlist {
 			while (Object.keys(this.#changes).length > 0) {
 				const changes = this.#changes;
 				this.#changes = {};
-				await setSetting(KEY, apply(await read(), changes));
+				await write(changes);
 			}
 		} catch (e) {
 			console.error('Failed to save the wish list', e);

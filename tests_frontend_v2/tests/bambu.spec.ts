@@ -401,3 +401,38 @@ test("products are sorted into groups that stay closed", async ({ page }) => {
   await basicGroup.click();
   await expect(tiles).toHaveCount(3);
 });
+
+test("a broken connection neither loses a wish nor reports a saved one as lost", async ({ page, request }) => {
+  const stored = async () => Object.values(JSON.parse((await (await request.get(wishlist)).json()).value));
+  await fakeStore(page);
+  await page.goto("/bambu");
+  const add = (code: string) =>
+    page.locator(".tile", { hasText: code }).getByRole("button", { name: /^Add .*Refill/ }).click();
+  await expect(page.locator(".tile")).toHaveCount(2);
+  const errors = page.getByText("Could not save the wish list.");
+
+  // The server saves, but its answer gets lost.
+  let broken = "POST";
+  await page.route("**/setting/bambu_wishlist", async (route) => {
+    if (route.request().method() !== broken) return route.fallback();
+    broken = "";
+    await route.fetch();
+    await route.abort();
+  });
+  const saved = () => page.waitForResponse((r) => r.request().method() === "POST" && r.ok());
+  let again = saved();
+  await add("99001");
+  await again;
+  expect(broken).toBe("");
+  await expect(errors).toHaveCount(0);
+  expect(await stored()).toEqual([1]);
+
+  // The connection breaks before anything is sent.
+  broken = "GET";
+  again = saved();
+  await add("99002");
+  await again;
+  await expect(errors).toHaveCount(0);
+  await expect(page.locator(".wish")).toHaveCount(2);
+  expect(await stored()).toEqual([1, 1]);
+});
