@@ -76,6 +76,7 @@
     "bambu.spools_other": "{{count}} Spulen",
     "bambu.summary": "{{owned}} von {{total}} Farben vorhanden",
     "bambu.title": "Bambu-Lab-Sortiment",
+    "bambu.openProduct": "{{name}} im Shop öffnen",
     "bambu.unlisted": "Nicht mehr im Shop",
     "bambu.unlistedHint": "Deine Bambu-Filamente, die der Shop nicht führt oder die nicht zugeordnet werden konnten",
     "bambu.want": "Add",

@@ -74,14 +74,16 @@ export function buildRange(
 			return nameKey(f.material, f.name) === nameKey(color.material, color.external_name);
 		});
 
-	const products = catalog.products.map((product) => ({
-		product,
-		colors: product.colors.map((color) => {
-			const mine = filamentsOf(color);
-			for (const f of mine) listed.add(f.id);
-			return { color, stock: stockOf(mine, spools), available: color.variants.some((v) => v.available) };
-		})
-	}));
+	const products = catalog.products
+		.toSorted((a, b) => rank(a.name) - rank(b.name))
+		.map((product) => ({
+			product,
+			colors: product.colors.map((color) => {
+				const mine = filamentsOf(color);
+				for (const f of mine) listed.add(f.id);
+				return { color, stock: stockOf(mine, spools), available: color.variants.some((v) => v.available) };
+			})
+		}));
 
 	const unlisted = bambu
 		.filter((f) => !listed.has(f.id))
@@ -89,6 +91,19 @@ export function buildRange(
 
 	return { products, unlisted };
 }
+
+/** The products shown first, in this order; all others follow as the store lists them. */
+const MAIN = [
+	'PLA Basic',
+	'PLA Matte',
+	'PLA Silk+',
+	'PETG Basic',
+	'PETG Matte',
+	'PETG Translucent',
+	'PLA Galaxy'
+];
+
+const rank = (name: string) => (MAIN.includes(name) ? MAIN.indexOf(name) : MAIN.length);
 
 export interface RangeFilter {
 	search: string;
