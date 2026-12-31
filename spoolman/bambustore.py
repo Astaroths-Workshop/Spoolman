@@ -2,11 +2,12 @@
 
 The store has no public API, but every product page carries schema.org data meant for search
 engines: one entry per color and packaging, with price and availability. Only pages the store's
-robots.txt allows are read, and slowly: one page per minute, each page at most once a day. The
-store answers faster clients with HTTP 429, in which case syncing pauses for several hours and
+robots.txt allows are read, and slowly: one page per minute, each page at most once a day unless
+a user asks for it. The store answers faster clients with HTTP 429, in which case syncing pauses for several hours and
 the previously stored data keeps being served.
 """
 
+import asyncio
 import datetime
 import json
 import logging
@@ -29,6 +30,9 @@ STEP_INTERVAL = datetime.timedelta(minutes=1)
 MAX_AGE = datetime.timedelta(hours=24)
 BLOCKED_PAUSE = datetime.timedelta(hours=6)
 ERROR_PAUSE = datetime.timedelta(hours=1)
+# For pages users ask for: how old a page has to be to be read again, and the time between two pages.
+REFRESH_MIN_AGE = datetime.timedelta(minutes=1)
+REFRESH_SPACING = datetime.timedelta(seconds=5)
 
 # Filament products by their page name. The store's sitemap lists well over a thousand products,
 # nearly all of them spare parts, so they have to be told apart without opening each page.
@@ -111,6 +115,18 @@ class _State(BaseModel):
 
 class StoreBlockedError(Exception):
     """The store refused to answer, because of too many requests or a browser check."""
+
+
+class UnknownProductError(Exception):
+    """The product isn't in the store's list of filaments."""
+
+
+class RefreshError(Exception):
+    """A product page could not be read or understood."""
+
+
+# Held from loading the state until it is saved, so that two readers can't undo each other's work.
+_lock = asyncio.Lock()
 
 
 def get_store_url() -> str:
@@ -281,19 +297,66 @@ async def _sync_product_list(state: _State, now: datetime.datetime) -> None:
     state.attempts = {s: a for s, a in state.attempts.items() if s in slugs}
 
 
-async def _sync_product(state: _State, slug: str, now: datetime.datetime) -> None:
+async def _sync_product(state: _State, slug: str, now: datetime.datetime) -> bool:
+    """Read a product page. Returns False if it has no filament data."""
     html = await _download(f"{state.store_url}/products/{slug}")
     # Set before parsing, so a page that can't be read isn't tried again until tomorrow.
     state.attempts[slug] = now
     product = parse_product(slug, html, state.store_url)
     if product is None:
         logger.info("No filament data on the Bambu store page %s.", slug)
-        return
+        return False
     state.products[slug] = product
+    return True
+
+
+async def refresh_product(slug: str) -> None:
+    """Read one product page now, because a user asked for it.
+
+    Does nothing while syncing is paused or if the page was read a moment ago.
+
+    Raises:
+        UnknownProductError: If the store doesn't list this product.
+        RefreshError: If the page could not be read. The stored data is kept.
+
+    """
+    async with _lock:
+        state = _load_state()
+        if slug not in state.slugs:
+            raise UnknownProductError(slug)
+        now = _now()
+        if state.paused_until is not None and state.paused_until > now:
+            return
+        last = state.attempts.get(slug)
+        if last is not None and slug in state.products and now - last < REFRESH_MIN_AGE:
+            return
+        since_any = now - max(state.attempts.values(), default=now - REFRESH_SPACING)
+        if since_any < REFRESH_SPACING:
+            await asyncio.sleep((REFRESH_SPACING - since_any).total_seconds())
+        now = _now()
+        try:
+            found = await _sync_product(state, slug, now)
+        except StoreBlockedError as exc:
+            state.paused_until = now + BLOCKED_PAUSE
+            logger.warning("The Bambu store refused a request (%s). Pausing until %s.", exc, state.paused_until)
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            logger.warning("Failed to refresh the Bambu store page %s: %r", slug, exc)
+            # Counts as an attempt too, or repeated clicks would not be spaced out.
+            state.attempts[slug] = now
+            _save_state(state)
+            raise RefreshError(slug) from exc
+        _save_state(state)
+        if state.paused_until is None and not found:
+            raise RefreshError(slug)
 
 
 async def sync_step() -> None:
     """Read at most one page from the store: the product list or the product waiting the longest."""
+    async with _lock:
+        await _sync_step()
+
+
+async def _sync_step() -> None:
     state = _load_state()
     now = _now()
     if state.paused_until is not None and state.paused_until > now:

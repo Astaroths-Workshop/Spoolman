@@ -5,7 +5,12 @@
 	import Button from '$components/Button.svelte';
 	import Swatch from '$components/Swatch.svelte';
 	import Toggle from '$components/Toggle.svelte';
-	import { getStoreCatalog, type StoreCatalog, type StoreVariant } from '$lib/api/bambuStore';
+	import {
+		getStoreCatalog,
+		refreshStoreProduct,
+		type StoreCatalog,
+		type StoreVariant
+	} from '$lib/api/bambuStore';
 	import { getList, isAbortError } from '$lib/api/http';
 	import { live } from '$lib/api/live';
 	import { mapFilament, mapSpool, mapVendor } from '$lib/api/map';
@@ -13,12 +18,14 @@
 	import { cartBookmark, cartLink, cartRows } from '$lib/bambu/cart';
 	import { MAX_WISH, parseCount, wishRows } from '$lib/bambu/wishlist';
 	import { libraryHref } from '$lib/library/params';
+	import { toasts } from '$lib/stores/toasts.svelte';
 	import { wishlist } from '$lib/stores/wishlist.svelte';
 	import type { Filament, Spool, Vendor } from '$lib/types';
 	import { weightAuto } from '$lib/utils/format';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import * as m from '$lib/paraglide/messages';
 	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 
 	let catalog = $state.raw<StoreCatalog>();
 	let filaments = $state.raw<Filament[]>([]);
@@ -73,6 +80,20 @@
 	function resetWishes() {
 		wishlist.clear();
 		listShown = false;
+	}
+
+	const refreshing = new SvelteSet<string>();
+
+	async function refresh(slug: string, name: string) {
+		refreshing.add(slug);
+		try {
+			catalog = await refreshStoreProduct(slug);
+		} catch (e) {
+			console.error('Failed to refresh a store product', e);
+			toasts.error(m['bambu.refreshFailed']({ name }));
+		} finally {
+			refreshing.delete(slug);
+		}
 	}
 
 	async function loadStock(signal: AbortSignal) {
@@ -293,6 +314,20 @@
 				<h2>
 					<a href={product.url} target="_blank" rel="noreferrer">{product.name}</a>
 					<span class="hint">{colors.length}</span>
+					<button
+						type="button"
+						class="refresh"
+						title={m['bambu.refresh']({ name: product.name })}
+						aria-label={m['bambu.refresh']({ name: product.name })}
+						aria-busy={refreshing.has(product.slug)}
+						disabled={refreshing.has(product.slug) || !!catalog.paused_until}
+						onclick={() => refresh(product.slug, product.name)}
+					>
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" />
+						</svg>
+					</button>
+					<span class="hint">{m['bambu.asOf']({ time: dateTime(product.fetched) })}</span>
 				</h2>
 				<div class="grid">
 					{#each colors as { color, stock } (color.code)}
@@ -417,6 +452,40 @@
 	}
 	h2 a {
 		color: var(--text);
+	}
+	.refresh {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		margin: 0 4px;
+		vertical-align: middle;
+		color: var(--text-2);
+		background: var(--input-bg);
+		border: 1px solid var(--border-input);
+		border-radius: var(--radius);
+		cursor: pointer;
+	}
+	.refresh:disabled {
+		cursor: default;
+		opacity: 0.5;
+	}
+	.refresh svg {
+		width: 16px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.refresh[aria-busy='true'] svg {
+		animation: turn 1s linear infinite;
+	}
+	@keyframes turn {
+		to {
+			transform: rotate(360deg);
+		}
 	}
 	.grid {
 		display: grid;

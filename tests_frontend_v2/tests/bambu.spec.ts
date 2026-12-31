@@ -221,6 +221,34 @@ test("wanted colors become a list and can be reset", async ({ page }) => {
   await expect(red.getByRole("button", { name: /^Add .*Refill/ })).toBeVisible();
 });
 
+test("one product can be read from the store again", async ({ page }) => {
+  await fakeStore(page);
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  let fail = false;
+  await page.route("**/api/v1/bambu-store/pla-basic-filament/refresh", async (route) => {
+    if (fail) return route.fulfill({ status: 502, json: { message: "no" } });
+    await asked;
+    const updated = structuredClone(catalog);
+    updated.products[0].colors[0].variants[0].price = 12.34;
+    return route.fulfill({ json: updated });
+  });
+  await page.goto("/bambu");
+  const green = page.locator(".tile", { hasText: "99001" });
+  await expect(green).toContainText("€16.99");
+  const button = page.getByRole("button", { name: "Read PLA Basic from the store again" });
+  await button.click();
+  await expect(button).toBeDisabled();
+  answer();
+  await expect(green).toContainText("€12.34");
+  await expect(button).toBeEnabled();
+
+  fail = true;
+  await button.click();
+  await expect(page.getByText("Could not read PLA Basic from the store.")).toBeVisible();
+  await expect(green).toContainText("€12.34");
+});
+
 test("the bookmark puts the list into the store's cart", async ({ page, context }) => {
   // The store's page, reduced to what the bookmark uses: a module with the cart function.
   await context.route("https://store.example/**", (route) =>

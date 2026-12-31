@@ -66,6 +66,8 @@
     "bambu.onlyOwned": "Nur eigener Bestand",
     "bambu.paused": "Der Shop hat um weniger Anfragen gebeten. Weiter geht es um {{time}}.",
     "bambu.pending": "Der Shop wird noch gelesen: {{count}} Produkte fehlen. Das dauert je etwa eine Minute.",
+    "bambu.refresh": "{{name}} neu aus dem Shop laden",
+    "bambu.refreshFailed": "{{name}} konnte nicht aus dem Shop gelesen werden. Die bisherigen Daten bleiben.",
     "bambu.refill": "Refill",
     "bambu.search": "Farbe, Material oder Code suchen",
     "bambu.soldOut": "ausverkauft",
